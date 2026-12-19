@@ -29,6 +29,12 @@ const userSchema = new mongoose.Schema(
             type: String,
             default: "",
         },
+
+        role: {
+            type: String,
+            enum: ["viewer", "host", "admin"],
+            default: "viewer",
+        },
     },
     {
         timestamps: true,

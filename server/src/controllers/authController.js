@@ -57,7 +57,7 @@ const registerUser = async (req, res) => {
             });
         }
 
-        // Create user
+        // Create user (default role: viewer)
         const user = await User.create({
             name: name.trim(),
             email: normalizedEmail,
@@ -75,7 +75,8 @@ const registerUser = async (req, res) => {
                 id: user._id,
                 name: user.name,
                 email: user.email,
-                profilePicture: user.profilePicture
+                profilePicture: user.profilePicture,
+                role: user.role
             }
         });
 
@@ -154,7 +155,8 @@ const loginUser = async (req, res) => {
                 id: user._id,
                 name: user.name,
                 email: user.email,
-                profilePicture: user.profilePicture
+                profilePicture: user.profilePicture,
+                role: user.role
             }
         });
 
@@ -167,10 +169,6 @@ const loginUser = async (req, res) => {
         });
     }
 };
-
-
-
-
 
 // ======================================
 // GET CURRENT LOGGED-IN USER
@@ -193,7 +191,8 @@ const getMe = async (req, res) => {
                 id: user._id,
                 name: user.name,
                 email: user.email,
-                profilePicture: user.profilePicture
+                profilePicture: user.profilePicture,
+                role: user.role
             }
         });
 
@@ -206,7 +205,6 @@ const getMe = async (req, res) => {
         });
     }
 };
-
 
 module.exports = {
     registerUser,
