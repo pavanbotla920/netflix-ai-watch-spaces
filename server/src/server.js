@@ -6,6 +6,8 @@ require("dotenv").config();
 const connectDB = require("./config/db");
 const authRoutes = require("./routes/authRoutes");
 const app = express();
+const watchSpaceRoutes = require("./routes/watchSpaceRoutes");
+
 
 // Middleware
 app.use(cors());
@@ -14,6 +16,7 @@ app.use(express.json());
 
 // Authentication routes
 app.use("/api/auth", authRoutes);
+app.use("/api/watch-spaces", watchSpaceRoutes);
 
 
 // Health check API
