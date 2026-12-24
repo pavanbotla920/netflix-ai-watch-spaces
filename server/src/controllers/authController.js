@@ -126,18 +126,18 @@ const loginUser = async (req, res) => {
             email: normalizedEmail
         }).select("+password");
 
-        if (!user) {
-            return res.status(401).json({
-                success: false,
-                message: "Invalid email or password"
+        const isPasswordValid = user
+            ? await user.comparePassword(password)
+            : false;
+
+        if (process.env.NODE_ENV === "development") {
+            console.info("Login diagnostics:", {
+                userFound: Boolean(user),
+                passwordMatches: isPasswordValid,
             });
         }
 
-        // Compare password
-        const isPasswordValid =
-            await user.comparePassword(password);
-
-        if (!isPasswordValid) {
+        if (!user || !isPasswordValid) {
             return res.status(401).json({
                 success: false,
                 message: "Invalid email or password"
