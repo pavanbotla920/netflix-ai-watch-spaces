@@ -9,6 +9,7 @@ const connectDB = require("./config/db");
 const authRoutes = require("./routes/authRoutes");
 const watchSpaceRoutes = require("./routes/watchSpaceRoutes");
 const { authenticateSocket } = require("./middleware/authMiddleware");
+const registerPlaybackHandlers = require("./sockets/playbackSocket");
 
 const app = express();
 
@@ -24,6 +25,7 @@ const io = new Server(httpServer, {
 });
 
 io.use(authenticateSocket);
+registerPlaybackHandlers(io);
 
 // Middleware
 app.use(cors());

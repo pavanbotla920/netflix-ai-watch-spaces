@@ -74,6 +74,11 @@ const watchSpaceSchema = new mongoose.Schema(
                 default: 0,
                 min: 0,
             },
+
+            startedAt: {
+                type: Date,
+                default: null,
+            },
         },
     },
     {

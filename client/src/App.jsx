@@ -1,6 +1,41 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import socket, { connectSocket } from "./socket";
 import "./App.css";
+
+const formatPlaybackTime = (seconds) => {
+    if (!Number.isFinite(seconds)) return "0:00";
+    const minutes = Math.floor(seconds / 60);
+    const remainingSeconds = Math.floor(seconds % 60);
+    return `${minutes}:${String(remainingSeconds).padStart(2, "0")}`;
+};
+
+const formatChatTimestamp = (timestamp) => {
+    const date = new Date(timestamp);
+    return Number.isNaN(date.getTime()) ? "" : date.toLocaleString();
+};
+
+const mergeChatMessages = (history, current) => {
+    const messagesById = new Map();
+    [...history, ...current].forEach((message) => {
+        messagesById.set(message.id, message);
+    });
+    return [...messagesById.values()].sort(
+        (left, right) => new Date(left.createdAt) - new Date(right.createdAt)
+    );
+};
+
+const getSynchronizedPosition = (playback, serverTime) => {
+    const positionSeconds = Number(playback?.positionSeconds);
+    const basePosition = Number.isFinite(positionSeconds)
+        ? Math.max(0, positionSeconds)
+        : 0;
+
+    if (playback?.state !== "playing" || !Number.isFinite(serverTime)) {
+        return basePosition;
+    }
+
+    return basePosition + Math.max(0, (Date.now() - serverTime) / 1000);
+};
 
 function App() {
     const [email, setEmail] = useState("");
@@ -27,28 +62,249 @@ function App() {
     const [joinCode, setJoinCode] = useState("");
     const [joinPending, setJoinPending] = useState(false);
     const [joinFeedback, setJoinFeedback] = useState(null);
+    const [currentUserId, setCurrentUserId] = useState(null);
+    const [identityError, setIdentityError] = useState("");
+    const [playbackSpace, setPlaybackSpace] = useState(null);
+    const [playbackJoinStatus, setPlaybackJoinStatus] = useState("idle");
+    const [playbackState, setPlaybackState] = useState(null);
+    const [playbackPosition, setPlaybackPosition] = useState(0);
+    const [videoDuration, setVideoDuration] = useState(0);
+    const [playbackError, setPlaybackError] = useState("");
+    const [playbackNotice, setPlaybackNotice] = useState("");
+    const [playbackActionPending, setPlaybackActionPending] = useState(false);
+    const [joiningSpaceId, setJoiningSpaceId] = useState("");
+    const [chatMessages, setChatMessages] = useState([]);
+    const [chatDraft, setChatDraft] = useState("");
+    const [chatLoading, setChatLoading] = useState(false);
+    const [chatSending, setChatSending] = useState(false);
+    const [chatError, setChatError] = useState("");
+    const videoRef = useRef(null);
+    const chatEndRef = useRef(null);
+    const activeWatchSpaceIdRef = useRef(null);
+    const joinAttemptRef = useRef(0);
+
+    const requestChatHistory = useCallback((watchSpaceId) => {
+        if (activeWatchSpaceIdRef.current !== watchSpaceId) return;
+
+        setChatLoading(true);
+        setChatError("");
+        socket.timeout(8000).emit(
+            "chat:history",
+            { watchSpaceId },
+            (timeoutError, acknowledgement) => {
+                if (activeWatchSpaceIdRef.current !== watchSpaceId) return;
+
+                if (timeoutError) {
+                    setChatLoading(false);
+                    setChatError("The server did not respond to the chat history request.");
+                    return;
+                }
+                if (!acknowledgement?.success) {
+                    setChatLoading(false);
+                    setChatError(acknowledgement?.message || "Unable to load chat history.");
+                    return;
+                }
+
+                setChatLoading(false);
+            }
+        );
+    }, []);
+
+    const requestPlaybackRoomJoin = useCallback((watchSpaceId) => {
+        const joinAttempt = ++joinAttemptRef.current;
+        setPlaybackJoinStatus("joining");
+        setPlaybackError("");
+        setJoiningSpaceId(watchSpaceId);
+
+        socket.timeout(8000).emit(
+            "watch-space:join",
+            { watchSpaceId },
+            (timeoutError, acknowledgement) => {
+                if (
+                    activeWatchSpaceIdRef.current !== watchSpaceId ||
+                    joinAttemptRef.current !== joinAttempt
+                ) {
+                    return;
+                }
+                setJoiningSpaceId("");
+
+                if (timeoutError) {
+                    setPlaybackJoinStatus("failed");
+                    setPlaybackError("The server did not respond to the Watch Space join request.");
+                    return;
+                }
+                if (!acknowledgement?.success) {
+                    setPlaybackJoinStatus("failed");
+                    setPlaybackError(acknowledgement?.message || "Unable to open this Watch Space.");
+                    return;
+                }
+
+                setPlaybackJoinStatus("joined");
+                setPlaybackNotice(acknowledgement.message || "Joined Watch Space.");
+                requestChatHistory(watchSpaceId);
+            }
+        );
+    }, [requestChatHistory]);
 
     useEffect(() => {
         const handleConnect = () => {
             setConnectionStatus("Connected");
             setConnectionError("");
+            if (activeWatchSpaceIdRef.current) {
+                requestPlaybackRoomJoin(activeWatchSpaceIdRef.current);
+            }
         };
         const handleDisconnect = () => setConnectionStatus("Disconnected");
         const handleConnectError = (error) => {
             setConnectionStatus("Connection failed");
             setConnectionError(error.message || "The watch-space server could not be reached.");
         };
+        const handlePlaybackState = (data) => {
+            if (
+                String(data?.watchSpaceId) !== activeWatchSpaceIdRef.current ||
+                !data.playback
+            ) {
+                return;
+            }
+
+            setPlaybackPosition(
+                getSynchronizedPosition(data.playback, data.serverTime)
+            );
+            setPlaybackState({
+                playback: data.playback,
+                action: "state",
+                serverTime: data.serverTime,
+            });
+            setPlaybackError("");
+        };
+        const handlePlaybackUpdated = (data) => {
+            if (
+                String(data?.watchSpaceId) !== activeWatchSpaceIdRef.current ||
+                !data.playback
+            ) {
+                return;
+            }
+
+            setPlaybackPosition(
+                getSynchronizedPosition(data.playback, data.serverTime)
+            );
+            setPlaybackState({
+                playback: data.playback,
+                action: data.action,
+                serverTime: data.serverTime,
+            });
+            setPlaybackError("");
+        };
+        const handleChatMessage = (data) => {
+            if (
+                String(data?.watchSpaceId) !== activeWatchSpaceIdRef.current ||
+                !data.chatMessage?.id
+            ) {
+                return;
+            }
+
+            setChatMessages((current) =>
+                mergeChatMessages(current, [data.chatMessage])
+            );
+        };
+        const handleChatHistory = (data) => {
+            if (
+                String(data?.watchSpaceId) !== activeWatchSpaceIdRef.current ||
+                !Array.isArray(data.messages)
+            ) {
+                return;
+            }
+
+            setChatMessages((current) =>
+                mergeChatMessages(data.messages, current)
+            );
+            setChatLoading(false);
+            setChatError("");
+        };
 
         socket.on("connect", handleConnect);
         socket.on("disconnect", handleDisconnect);
         socket.on("connect_error", handleConnectError);
+        socket.on("playback:state", handlePlaybackState);
+        socket.on("playback:updated", handlePlaybackUpdated);
+        socket.on("chat:message", handleChatMessage);
+        socket.on("chat:history", handleChatHistory);
 
         return () => {
             socket.off("connect", handleConnect);
             socket.off("disconnect", handleDisconnect);
             socket.off("connect_error", handleConnectError);
+            socket.off("playback:state", handlePlaybackState);
+            socket.off("playback:updated", handlePlaybackUpdated);
+            socket.off("chat:message", handleChatMessage);
+            socket.off("chat:history", handleChatHistory);
         };
-    }, []);
+    }, [requestPlaybackRoomJoin]);
+
+    useEffect(() => {
+        chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    }, [chatMessages]);
+
+    useEffect(() => {
+        if (!isAuthenticated || currentUserId) return undefined;
+
+        const token = localStorage.getItem("token");
+        if (!token) return undefined;
+
+        let cancelled = false;
+
+        const loadCurrentUser = async () => {
+            try {
+                const response = await fetch("http://localhost:5000/api/auth/me", {
+                    headers: { Authorization: `Bearer ${token}` },
+                });
+                const data = await response.json().catch(() => ({}));
+
+                if (!response.ok || !data.success || !data.user?.id) {
+                    throw new Error(data.message || "Unable to verify your account.");
+                }
+                if (!cancelled) {
+                    setCurrentUserId(String(data.user.id));
+                    setIdentityError("");
+                }
+            } catch (error) {
+                if (!cancelled) {
+                    setIdentityError(error.message || "Unable to verify your account.");
+                }
+            }
+        };
+
+        loadCurrentUser();
+        return () => {
+            cancelled = true;
+        };
+    }, [isAuthenticated, currentUserId]);
+
+    const applyPlaybackState = useCallback(() => {
+        const video = videoRef.current;
+        if (!video || !playbackState || video.readyState < 1) return;
+
+        const position = getSynchronizedPosition(
+            playbackState.playback,
+            playbackState.serverTime
+        );
+        video.currentTime = video.duration
+            ? Math.min(position, video.duration)
+            : position;
+        setPlaybackPosition(video.currentTime);
+
+        if (playbackState.playback.state === "playing") {
+            video.play().catch(() => {
+                setPlaybackError("Your browser blocked synchronized playback. Try pressing Play.");
+            });
+        } else {
+            video.pause();
+        }
+    }, [playbackState]);
+
+    useEffect(() => {
+        applyPlaybackState();
+    }, [applyPlaybackState]);
 
     const fetchWatchSpaces = useCallback(async () => {
         const token = localStorage.getItem("token");
@@ -112,9 +368,11 @@ function App() {
             }
 
             localStorage.setItem("token", data.token);
+            setCurrentUserId(data.user?.id ? String(data.user.id) : null);
             setIsAuthenticated(true);
             setConnectionStatus("Connecting");
             setConnectionError("");
+            setIdentityError("");
         } catch (error) {
             setLoginError(error.message || "Unable to sign in right now. Please try again.");
         } finally {
@@ -125,7 +383,10 @@ function App() {
     function handleLogout() {
         socket.disconnect();
         localStorage.removeItem("token");
+        joinAttemptRef.current += 1;
+        activeWatchSpaceIdRef.current = null;
         setIsAuthenticated(false);
+        setCurrentUserId(null);
         setEmail("");
         setPassword("");
         setLoginError("");
@@ -135,6 +396,21 @@ function App() {
         setListError("");
         setCreateFeedback(null);
         setJoinFeedback(null);
+        setIdentityError("");
+        setPlaybackSpace(null);
+        setPlaybackJoinStatus("idle");
+        setPlaybackState(null);
+        setPlaybackPosition(0);
+        setVideoDuration(0);
+        setPlaybackError("");
+        setPlaybackNotice("");
+        setPlaybackActionPending(false);
+        setJoiningSpaceId("");
+        setChatMessages([]);
+        setChatDraft("");
+        setChatLoading(false);
+        setChatSending(false);
+        setChatError("");
     }
 
     function updateCreateField(event) {
@@ -245,6 +521,148 @@ function App() {
         return "Watch Space host";
     }
 
+    function openWatchSpace(space) {
+        const watchSpaceId = String(space._id || space.id || "");
+        if (!watchSpaceId) {
+            setPlaybackError("This Watch Space does not have a valid ID.");
+            return;
+        }
+
+        joinAttemptRef.current += 1;
+        activeWatchSpaceIdRef.current = watchSpaceId;
+        setPlaybackSpace(space);
+        setPlaybackJoinStatus("joining");
+        setPlaybackState(null);
+        setPlaybackPosition(0);
+        setVideoDuration(0);
+        setPlaybackError("");
+        setPlaybackNotice("");
+        setJoiningSpaceId(watchSpaceId);
+        setChatMessages([]);
+        setChatDraft("");
+        setChatLoading(false);
+        setChatSending(false);
+        setChatError("");
+
+        if (!socket.connected) {
+            setPlaybackJoinStatus("failed");
+            setPlaybackError("Socket is not connected yet. Wait for it to connect, then try again.");
+            setJoiningSpaceId("");
+            return;
+        }
+
+        requestPlaybackRoomJoin(watchSpaceId);
+    }
+
+    function closePlayback() {
+        joinAttemptRef.current += 1;
+        activeWatchSpaceIdRef.current = null;
+        setJoiningSpaceId("");
+        setPlaybackSpace(null);
+        setPlaybackJoinStatus("idle");
+        setPlaybackState(null);
+        setPlaybackPosition(0);
+        setVideoDuration(0);
+        setPlaybackError("");
+        setPlaybackNotice("");
+        setPlaybackActionPending(false);
+        setChatMessages([]);
+        setChatDraft("");
+        setChatLoading(false);
+        setChatSending(false);
+        setChatError("");
+    }
+
+    function sendChatMessage(event) {
+        event.preventDefault();
+        const watchSpaceId = activeWatchSpaceIdRef.current;
+        const message = chatDraft.trim();
+        if (!watchSpaceId || chatSending) return;
+        if (!message) {
+            setChatError("Enter a message before sending.");
+            return;
+        }
+        if (message.length > 500) {
+            setChatError("Messages must be 500 characters or fewer.");
+            return;
+        }
+        if (!socket.connected) {
+            setChatError("Socket disconnected. Reconnect before sending a message.");
+            return;
+        }
+
+        setChatSending(true);
+        setChatError("");
+        socket.timeout(8000).emit(
+            "chat:send",
+            { watchSpaceId, message },
+            (timeoutError, acknowledgement) => {
+                if (activeWatchSpaceIdRef.current !== watchSpaceId) return;
+                setChatSending(false);
+                if (timeoutError) {
+                    setChatError("The server did not respond to your message.");
+                    return;
+                }
+                if (!acknowledgement?.success) {
+                    setChatError(acknowledgement?.message || "Unable to send your message.");
+                    return;
+                }
+
+                setChatDraft("");
+            }
+        );
+    }
+
+    function sendPlaybackControl(action, requestedPosition = playbackPosition) {
+        if (playbackJoinStatus !== "joined" || !isPlaybackHost) return;
+        if (!socket.connected) {
+            setPlaybackError("Socket disconnected. Reconnect before controlling playback.");
+            return;
+        }
+
+        const watchSpaceId = String(playbackSpace._id || playbackSpace.id);
+        const currentVideoPosition = videoRef.current?.currentTime;
+        const positionSeconds = Math.max(
+            0,
+            Number(
+                action === "seek" || !Number.isFinite(currentVideoPosition)
+                    ? requestedPosition
+                    : currentVideoPosition
+            ) || 0
+        );
+        setPlaybackActionPending(true);
+        setPlaybackError("");
+
+        socket.timeout(8000).emit(
+            "playback:control",
+            { watchSpaceId, action, positionSeconds },
+            (timeoutError, acknowledgement) => {
+                setPlaybackActionPending(false);
+                if (activeWatchSpaceIdRef.current !== watchSpaceId) return;
+
+                if (timeoutError) {
+                    setPlaybackError("The server did not respond to the playback command.");
+                    return;
+                }
+                if (!acknowledgement?.success) {
+                    setPlaybackError(acknowledgement?.message || "Playback command was rejected.");
+                    return;
+                }
+
+                setPlaybackError("");
+            }
+        );
+    }
+
+    const playbackHostId = typeof playbackSpace?.hostUserId === "object"
+        ? playbackSpace.hostUserId?._id || playbackSpace.hostUserId?.id
+        : playbackSpace?.hostUserId;
+    const isPlaybackHost = Boolean(
+        currentUserId &&
+        playbackHostId &&
+        String(currentUserId) === String(playbackHostId)
+    );
+
     return (
         <div className="app-shell">
             <header className="site-header">
@@ -279,6 +697,11 @@ function App() {
                     </section>
                     {connectionError && (
                         <p className="dashboard-alert" role="alert">{connectionError}</p>
+                    )}
+                    {identityError && (
+                        <p className="dashboard-alert" role="alert">
+                            {identityError} Playback controls will remain disabled until your identity is verified.
+                        </p>
                     )}
 
                     <section className="action-grid" aria-label="Watch space actions">
@@ -415,11 +838,182 @@ function App() {
                                                 <span>Up to <strong>{space.settings.maxParticipants}</strong></span>
                                             )}
                                         </div>
+                                        <button
+                                            className="open-space-button"
+                                            type="button"
+                                            onClick={() => openWatchSpace(space)}
+                                            disabled={joiningSpaceId === String(space._id || space.id)}
+                                        >
+                                            {joiningSpaceId === String(space._id || space.id)
+                                                ? "Opening…"
+                                                : playbackSpace?._id === (space._id || space.id) ||
+                                                    playbackSpace?.id === (space._id || space.id)
+                                                    ? "Open player"
+                                                    : "Join / Open"}
+                                        </button>
                                     </article>
                                 ))}
                             </div>
                         )}
                     </section>
+
+                    {playbackSpace && (
+                        <section className="playback-panel" aria-labelledby="playback-heading">
+                            <div className="playback-heading">
+                                <div>
+                                    <p className="section-kicker">WATCH TOGETHER</p>
+                                    <h2 id="playback-heading">{playbackSpace.roomName}</h2>
+                                    <p className="playback-subtitle">
+                                        Authorized demo preview · muted for synchronized autoplay
+                                    </p>
+                                </div>
+                                <button className="refresh-button" type="button" onClick={closePlayback}>
+                                    Close player
+                                </button>
+                            </div>
+                            {playbackJoinStatus === "joining" && (
+                                <div className="playback-message" role="status" aria-live="polite">
+                                    <span className="button-spinner" aria-hidden="true" /> Joining Watch Space…
+                                </div>
+                            )}
+                            {playbackJoinStatus === "failed" && (
+                                <div className="playback-message playback-error" role="alert">
+                                    {playbackError}
+                                </div>
+                            )}
+                            {playbackJoinStatus === "joined" && (
+                                <>
+                                    <div className="video-frame">
+                                        <video
+                                            ref={videoRef}
+                                            src="https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4"
+                                            preload="metadata"
+                                            playsInline
+                                            muted
+                                            onLoadedMetadata={applyPlaybackState}
+                                            onDurationChange={(event) => setVideoDuration(event.currentTarget.duration || 0)}
+                                            onTimeUpdate={(event) => setPlaybackPosition(event.currentTarget.currentTime)}
+                                            onError={() => setPlaybackError("The authorized demo video could not be loaded.")}
+                                        />
+                                    </div>
+                                    <div className="playback-controls">
+                                        <div className="playback-buttons">
+                                            <button
+                                                className="primary-button playback-button"
+                                                type="button"
+                                                onClick={() => sendPlaybackControl("play")}
+                                                disabled={!isPlaybackHost || !playbackState || connectionStatus !== "Connected" || playbackActionPending}
+                                            >
+                                                Play
+                                            </button>
+                                            <button
+                                                className="secondary-button playback-button"
+                                                type="button"
+                                                onClick={() => sendPlaybackControl("pause")}
+                                                disabled={!isPlaybackHost || !playbackState || connectionStatus !== "Connected" || playbackActionPending}
+                                            >
+                                                Pause
+                                            </button>
+                                        </div>
+                                        <label className="seek-control" htmlFor="playback-seek">
+                                            <span>Seek</span>
+                                            <input
+                                                id="playback-seek"
+                                                type="range"
+                                                min="0"
+                                                max={videoDuration || 0}
+                                                step="0.1"
+                                                value={Math.min(playbackPosition, videoDuration || 0)}
+                                                onChange={(event) => setPlaybackPosition(Number(event.target.value))}
+                                                onPointerUp={(event) => sendPlaybackControl("seek", event.currentTarget.value)}
+                                                onKeyUp={(event) => sendPlaybackControl("seek", event.currentTarget.value)}
+                                                disabled={!isPlaybackHost || !playbackState || connectionStatus !== "Connected" || playbackActionPending || !videoDuration}
+                                            />
+                                            <span className="playback-time">
+                                                {formatPlaybackTime(playbackPosition)} / {formatPlaybackTime(videoDuration)}
+                                            </span>
+                                        </label>
+                                    </div>
+                                    {!isPlaybackHost && (
+                                        <p className="playback-hint" role="status">
+                                            Only the Watch Space host can control playback. You’ll receive their updates here.
+                                        </p>
+                                    )}
+                                    {!playbackState && (
+                                        <p className="playback-hint" role="status">
+                                            Waiting for the current playback state…
+                                        </p>
+                                    )}
+                                    {playbackNotice && (
+                                        <p className="playback-hint" role="status">{playbackNotice}</p>
+                                    )}
+                                    {playbackError && (
+                                        <p className="message message-error" role="alert">{playbackError}</p>
+                                    )}
+                                    <section className="chat-panel" aria-labelledby="chat-heading">
+                                        <div className="chat-heading">
+                                            <div>
+                                                <p className="section-kicker">ROOM CONVERSATION</p>
+                                                <h3 id="chat-heading">Watch Space chat</h3>
+                                            </div>
+                                            <span className="chat-count">{chatMessages.length} messages</span>
+                                        </div>
+                                        <div className="chat-messages" aria-live="polite" aria-relevant="additions">
+                                            {chatLoading && chatMessages.length === 0 && (
+                                                <p className="chat-empty" role="status">Loading recent messages…</p>
+                                            )}
+                                            {!chatLoading && chatMessages.length === 0 && (
+                                                <p className="chat-empty">No messages yet. Start the conversation.</p>
+                                            )}
+                                            {chatMessages.map((chatMessage) => (
+                                                <article className="chat-message" key={chatMessage.id}>
+                                                    <div className="chat-message-meta">
+                                                        <strong>{chatMessage.senderName}</strong>
+                                                        <time dateTime={chatMessage.createdAt}>
+                                                            {formatChatTimestamp(chatMessage.createdAt)}
+                                                        </time>
+                                                    </div>
+                                                    <p>{chatMessage.message}</p>
+                                                </article>
+                                            ))}
+                                            <div ref={chatEndRef} />
+                                        </div>
+                                        <form className="chat-composer" onSubmit={sendChatMessage}>
+                                            <label htmlFor="chat-message">Message</label>
+                                            <textarea
+                                                id="chat-message"
+                                                value={chatDraft}
+                                                onChange={(event) => setChatDraft(event.target.value)}
+                                                maxLength={500}
+                                                rows={2}
+                                                placeholder="Say something to your watch party…"
+                                                disabled={chatSending || playbackJoinStatus !== "joined"}
+                                                required
+                                            />
+                                            <div className="chat-composer-footer">
+                                                <span>{chatDraft.length}/500</span>
+                                                <button
+                                                    className="primary-button playback-button"
+                                                    type="submit"
+                                                    disabled={
+                                                        chatSending ||
+                                                        playbackJoinStatus !== "joined" ||
+                                                        !chatDraft.trim() ||
+                                                        connectionStatus !== "Connected"
+                                                    }
+                                                >
+                                                    {chatSending ? "Sending…" : "Send message"}
+                                                </button>
+                                            </div>
+                                            {chatError && (
+                                                <p className="message message-error" role="alert">{chatError}</p>
+                                            )}
+                                        </form>
+                                    </section>
+                                </>
+                            )}
+                        </section>
+                    )}
                 </main>
             ) : (
                 <main className="welcome-layout">
