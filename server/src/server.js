@@ -9,7 +9,9 @@ const connectDB = require("./config/db");
 const authRoutes = require("./routes/authRoutes");
 const watchSpaceRoutes = require("./routes/watchSpaceRoutes");
 const { authenticateSocket } = require("./middleware/authMiddleware");
+const registerPresenceHandlers = require("./sockets/presenceSocket");
 const registerPlaybackHandlers = require("./sockets/playbackSocket");
+const registerChatHandlers = require("./sockets/chatSocket");
 
 const app = express();
 
@@ -25,7 +27,9 @@ const io = new Server(httpServer, {
 });
 
 io.use(authenticateSocket);
-registerPlaybackHandlers(io);
+const joinWatchSpaceWithPresence = registerPresenceHandlers(io);
+registerPlaybackHandlers(io, joinWatchSpaceWithPresence);
+registerChatHandlers(io);
 
 // Middleware
 app.use(cors());

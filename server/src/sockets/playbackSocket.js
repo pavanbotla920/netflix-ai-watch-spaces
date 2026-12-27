@@ -28,7 +28,7 @@ const getPlaybackSnapshot = (playback, serverTime) => ({
     positionSeconds: getCurrentPosition(playback, serverTime),
 });
 
-const registerPlaybackHandlers = (io) => {
+const registerPlaybackHandlers = (io, joinWatchSpaceWithPresence) => {
     io.on("connection", (socket) => {
         // Join a Watch Space after verifying membership.
         socket.on("watch-space:join", async (data, callback) => {
@@ -62,7 +62,7 @@ const registerPlaybackHandlers = (io) => {
                     });
                 }
 
-                await socket.join(getRoomName(watchSpaceId));
+                await joinWatchSpaceWithPresence(socket, watchSpaceId);
 
                 const serverTime = Date.now();
                 socket.emit("playback:state", {

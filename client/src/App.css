@@ -1033,6 +1033,106 @@
     margin-top: 13px;
 }
 
+.presence-panel {
+    margin-top: 26px;
+    padding-bottom: 22px;
+    border-bottom: 1px solid #30292a;
+}
+
+.presence-heading,
+.presence-participant {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+}
+
+.presence-heading {
+    margin-bottom: 13px;
+}
+
+.presence-heading h3 {
+    margin: 5px 0 0;
+    color: var(--text-strong);
+    font-size: 17px;
+    letter-spacing: -0.03em;
+}
+
+.presence-count {
+    color: #a39b9c;
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+}
+
+.presence-notice {
+    margin: 0 0 12px;
+    padding: 9px 11px;
+    border-left: 2px solid #a5444b;
+    background: rgb(229 9 20 / 7%);
+    color: #d4caca;
+    font-size: 11px;
+}
+
+.presence-list {
+    display: grid;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.presence-participant {
+    min-height: 48px;
+    padding: 9px 12px;
+    border: 1px solid rgb(255 255 255 / 5%);
+    border-radius: 4px;
+    background: rgb(255 255 255 / 2%);
+}
+
+.presence-person {
+    display: flex;
+    align-items: baseline;
+    gap: 9px;
+    min-width: 0;
+}
+
+.presence-person strong {
+    overflow: hidden;
+    color: #e8e2e2;
+    font-size: 12px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.presence-person > span {
+    color: #8e8586;
+    font-size: 10px;
+    text-transform: capitalize;
+}
+
+.presence-status {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 7px;
+    color: #b9c9b7;
+    font-size: 10px;
+}
+
+.presence-status > span {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #79b879;
+    box-shadow: 0 0 9px rgb(121 184 121 / 45%);
+}
+
+.presence-empty {
+    margin: 0;
+    color: #a39b9c;
+    font-size: 12px;
+}
+
 .chat-panel {
     margin-top: 28px;
     padding-top: 22px;
@@ -1145,6 +1245,210 @@
 
 .chat-composer .message {
     margin: 0;
+}
+
+.trivia-panel {
+    margin-top: 28px;
+    padding-top: 22px;
+    border-top: 1px solid #30292a;
+}
+
+.trivia-heading,
+.trivia-question-heading {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+}
+
+.trivia-heading {
+    margin-bottom: 18px;
+}
+
+.trivia-heading h3 {
+    margin: 5px 0 0;
+    color: var(--text-strong);
+    font-size: 17px;
+    letter-spacing: -0.03em;
+}
+
+.trivia-heading > div > p:last-child {
+    margin: 6px 0 0;
+    color: #a39b9c;
+    font-size: 11px;
+    line-height: 1.5;
+}
+
+.trivia-heading .playback-button {
+    flex: 0 0 auto;
+    min-height: 38px;
+}
+
+.trivia-state,
+.trivia-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    min-height: 66px;
+    margin: 0;
+    padding: 14px;
+    border: 1px solid #30292a;
+    border-radius: 4px;
+    background: #101010;
+    color: #a39b9c;
+    font-size: 12px;
+    text-align: center;
+}
+
+.trivia-panel > .message {
+    margin: 0 0 14px;
+}
+
+.trivia-list {
+    display: grid;
+    gap: 14px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    counter-reset: trivia-question;
+}
+
+.trivia-question {
+    min-width: 0;
+    padding: 16px;
+    border: 1px solid #30292a;
+    border-radius: 5px;
+    background: rgb(255 255 255 / 2%);
+    counter-increment: trivia-question;
+}
+
+.trivia-question-heading {
+    align-items: flex-start;
+    margin-bottom: 13px;
+}
+
+.trivia-question-heading h4 {
+    margin: 0;
+    color: #e8e2e2;
+    font-size: 13px;
+    font-weight: 620;
+    line-height: 1.5;
+}
+
+.trivia-question-heading h4::before {
+    margin-right: 7px;
+    color: #d9686e;
+    content: counter(trivia-question) ".";
+}
+
+.trivia-question-heading time {
+    flex: 0 0 auto;
+    padding: 4px 7px;
+    border: 1px solid #393233;
+    border-radius: 3px;
+    color: #b8afb0;
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+}
+
+.trivia-choices {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.visually-hidden {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    clip-path: inset(50%);
+}
+
+.trivia-choice {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    min-width: 0;
+    padding: 10px 11px;
+    border: 1px solid #393233;
+    border-radius: 4px;
+    background: #111010;
+    color: #c7c0c1;
+    cursor: pointer;
+    font-size: 11px;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+    transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.trivia-choice:hover {
+    border-color: #765052;
+}
+
+.trivia-choice input {
+    flex: 0 0 auto;
+    width: 13px;
+    height: 13px;
+    margin: 1px 0 0;
+    accent-color: #e50914;
+}
+
+.trivia-choice-selected {
+    border-color: #a5444b;
+}
+
+.trivia-choice-correct {
+    border-color: #527c55;
+    background: rgb(80 132 84 / 10%);
+    color: #c9dfc9;
+}
+
+.trivia-choice-incorrect {
+    border-color: #9a454b;
+    background: rgb(229 9 20 / 8%);
+    color: #f0c4c6;
+}
+
+.trivia-feedback {
+    margin-top: 12px;
+    padding: 11px 13px;
+    border-left: 2px solid #777;
+    background: rgb(255 255 255 / 3%);
+}
+
+.trivia-feedback strong {
+    font-size: 11px;
+}
+
+.trivia-feedback p {
+    margin: 5px 0 0;
+    color: #c7c0c1;
+    font-size: 11px;
+    line-height: 1.55;
+}
+
+.trivia-feedback-correct {
+    border-left-color: #79b879;
+}
+
+.trivia-feedback-correct strong {
+    color: #a8d3a8;
+}
+
+.trivia-feedback-incorrect {
+    border-left-color: #d9686e;
+}
+
+.trivia-feedback-incorrect strong {
+    color: #ed9da1;
 }
 
 @keyframes arrive {
@@ -1309,6 +1613,15 @@
         align-self: flex-start;
     }
 
+    .trivia-heading {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    .trivia-heading .playback-button {
+        align-self: flex-start;
+    }
+
     .playback-controls {
         grid-template-columns: 1fr;
         gap: 16px;
@@ -1320,6 +1633,10 @@
 
     .playback-button {
         flex: 1;
+    }
+
+    .trivia-choices {
+        grid-template-columns: 1fr;
     }
 
     .empty-state {

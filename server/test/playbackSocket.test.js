@@ -47,7 +47,9 @@ const createHarness = (overrides = {}) => {
             };
         },
     };
-    registerPlaybackHandlers(io);
+    registerPlaybackHandlers(io, (socket, id) =>
+        socket.join(`watch-space:${id}`)
+    );
 
     const connect = (userId) => {
         const handlers = new Map();

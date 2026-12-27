@@ -8,6 +8,14 @@ const {
     getWatchSpaces,
     joinWatchSpace,
 } = require("../controllers/watchSpaceController");
+const {
+    createTimelineEvent,
+    getTimelineEvents,
+} = require("../controllers/timelineEventController");
+const {
+    generateWatchSpaceTrivia,
+    getWatchSpaceTrivia,
+} = require("../controllers/triviaController");
 
 // Create a Watch Space
 router.post("/", protect, createWatchSpace);
@@ -18,5 +26,18 @@ router.get("/", protect, getWatchSpaces);
 // POST /api/watch-spaces/join - Join using invite code
 router.post("/join", protect, joinWatchSpace);
 
+router.post(
+    "/:watchSpaceId/timeline-events",
+    protect,
+    createTimelineEvent
+);
+router.get("/:watchSpaceId/timeline-events", protect, getTimelineEvents);
+
+router.post(
+    "/:watchSpaceId/trivia/generate",
+    protect,
+    generateWatchSpaceTrivia
+);
+router.get("/:watchSpaceId/trivia", protect, getWatchSpaceTrivia);
 
 module.exports = router;

@@ -41,6 +41,33 @@ This is an educational project and is not affiliated with Netflix.
 - Retrieval-Augmented Generation (RAG)
 - Subtitle variations and group voting
 
+#### Timeline-based trivia API
+
+The backend generates trivia from the timeline events saved for a Watch Space.
+Only the Watch Space owner or an admin can request generation; any authenticated
+member can retrieve the saved questions.
+
+- `POST /api/watch-spaces/:watchSpaceId/trivia/generate` — Generate and save
+  five multiple-choice questions. At least three timeline events are required.
+- `GET /api/watch-spaces/:watchSpaceId/trivia` — Retrieve saved trivia for a
+  Watch Space. The caller must be a member of that Watch Space.
+
+Both endpoints require `Authorization: Bearer <JWT>`.
+
+Configure Gemini on the backend in `server/.env`:
+
+```env
+GEMINI_API_KEY=your-google-gemini-api-key
+GEMINI_MODEL=your-gemini-model-id
+```
+
+Keep the API key server-side; never add it to frontend configuration or commit
+the real value. The integration uses Node.js native `fetch` (Node.js 18 or
+newer), sends the key in the `x-goog-api-key` header, and times out provider
+requests safely. Generation returns HTTP 422 when the Watch Space has fewer
+than three timeline events. The generated questions are validated against the
+provided timeline event IDs and timestamps before they are stored.
+
 ### 3. Dashboard and Recommendations
 - Watch history
 - Personalized recommendations

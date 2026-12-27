@@ -78,10 +78,73 @@ function App() {
     const [chatLoading, setChatLoading] = useState(false);
     const [chatSending, setChatSending] = useState(false);
     const [chatError, setChatError] = useState("");
+    const [onlineParticipants, setOnlineParticipants] = useState([]);
+    const [presenceNotice, setPresenceNotice] = useState("");
+    const [triviaQuestions, setTriviaQuestions] = useState([]);
+    const [triviaAnswers, setTriviaAnswers] = useState({});
+    const [triviaLoading, setTriviaLoading] = useState(false);
+    const [triviaGenerating, setTriviaGenerating] = useState(false);
+    const [triviaError, setTriviaError] = useState("");
+    const playbackSpaceId = playbackSpace
+        ? String(playbackSpace._id || playbackSpace.id || "")
+        : null;
     const videoRef = useRef(null);
     const chatEndRef = useRef(null);
     const activeWatchSpaceIdRef = useRef(null);
     const joinAttemptRef = useRef(0);
+    const triviaLoadRequestRef = useRef(0);
+    const triviaGenerationRequestRef = useRef(0);
+    const triviaGeneratingRef = useRef(false);
+
+    const loadTrivia = useCallback(async (watchSpaceId) => {
+        if (activeWatchSpaceIdRef.current !== watchSpaceId) return;
+
+        const requestId = ++triviaLoadRequestRef.current;
+        const token = localStorage.getItem("token");
+        if (!token) {
+            setTriviaError("Your session has expired. Sign in again to load trivia.");
+            return;
+        }
+
+        setTriviaLoading(true);
+        setTriviaError("");
+        try {
+            const response = await fetch(
+                `http://localhost:5000/api/watch-spaces/${encodeURIComponent(watchSpaceId)}/trivia`,
+                { headers: { Authorization: `Bearer ${token}` } }
+            );
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok || !data.success) {
+                throw new Error(data.message || "Unable to load Watch Space trivia.");
+            }
+            if (!Array.isArray(data.triviaQuestions)) {
+                throw new Error("The server returned an invalid trivia response.");
+            }
+            if (
+                activeWatchSpaceIdRef.current !== watchSpaceId ||
+                triviaLoadRequestRef.current !== requestId
+            ) {
+                return;
+            }
+
+            setTriviaQuestions(data.triviaQuestions);
+            setTriviaAnswers({});
+        } catch (error) {
+            if (
+                activeWatchSpaceIdRef.current === watchSpaceId &&
+                triviaLoadRequestRef.current === requestId
+            ) {
+                setTriviaError(error.message || "Unable to load Watch Space trivia.");
+            }
+        } finally {
+            if (
+                activeWatchSpaceIdRef.current === watchSpaceId &&
+                triviaLoadRequestRef.current === requestId
+            ) {
+                setTriviaLoading(false);
+            }
+        }
+    }, []);
 
     const requestChatHistory = useCallback((watchSpaceId) => {
         if (activeWatchSpaceIdRef.current !== watchSpaceId) return;
@@ -142,9 +205,10 @@ function App() {
                 setPlaybackJoinStatus("joined");
                 setPlaybackNotice(acknowledgement.message || "Joined Watch Space.");
                 requestChatHistory(watchSpaceId);
+                loadTrivia(watchSpaceId);
             }
         );
-    }, [requestChatHistory]);
+    }, [loadTrivia, requestChatHistory]);
 
     useEffect(() => {
         const handleConnect = () => {
@@ -154,7 +218,11 @@ function App() {
                 requestPlaybackRoomJoin(activeWatchSpaceIdRef.current);
             }
         };
-        const handleDisconnect = () => setConnectionStatus("Disconnected");
+        const handleDisconnect = () => {
+            setConnectionStatus("Disconnected");
+            setOnlineParticipants([]);
+            setPresenceNotice("Connection lost. Restoring Watch Space presence…");
+        };
         const handleConnectError = (error) => {
             setConnectionStatus("Connection failed");
             setConnectionError(error.message || "The watch-space server could not be reached.");
@@ -221,6 +289,20 @@ function App() {
             setChatLoading(false);
             setChatError("");
         };
+        const handlePresenceUpdated = (data) => {
+            if (
+                String(data?.watchSpaceId) !== activeWatchSpaceIdRef.current ||
+                !Array.isArray(data.participants)
+            ) {
+                return;
+            }
+
+            setOnlineParticipants(data.participants);
+            if (data.change?.participant?.name) {
+                const action = data.change.type === "joined" ? "joined" : "left";
+                setPresenceNotice(`${data.change.participant.name} ${action} the Watch Space.`);
+            }
+        };
 
         socket.on("connect", handleConnect);
         socket.on("disconnect", handleDisconnect);
@@ -229,6 +311,7 @@ function App() {
         socket.on("playback:updated", handlePlaybackUpdated);
         socket.on("chat:message", handleChatMessage);
         socket.on("chat:history", handleChatHistory);
+        socket.on("presence:updated", handlePresenceUpdated);
 
         return () => {
             socket.off("connect", handleConnect);
@@ -238,8 +321,9 @@ function App() {
             socket.off("playback:updated", handlePlaybackUpdated);
             socket.off("chat:message", handleChatMessage);
             socket.off("chat:history", handleChatHistory);
+            socket.off("presence:updated", handlePresenceUpdated);
         };
-    }, [requestPlaybackRoomJoin]);
+    }, [playbackSpaceId, requestPlaybackRoomJoin]);
 
     useEffect(() => {
         chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -411,6 +495,16 @@ function App() {
         setChatLoading(false);
         setChatSending(false);
         setChatError("");
+        setOnlineParticipants([]);
+        setPresenceNotice("");
+        triviaLoadRequestRef.current += 1;
+        triviaGenerationRequestRef.current += 1;
+        triviaGeneratingRef.current = false;
+        setTriviaQuestions([]);
+        setTriviaAnswers({});
+        setTriviaLoading(false);
+        setTriviaGenerating(false);
+        setTriviaError("");
     }
 
     function updateCreateField(event) {
@@ -543,6 +637,16 @@ function App() {
         setChatLoading(false);
         setChatSending(false);
         setChatError("");
+        setOnlineParticipants([]);
+        setPresenceNotice("");
+        triviaLoadRequestRef.current += 1;
+        triviaGenerationRequestRef.current += 1;
+        triviaGeneratingRef.current = false;
+        setTriviaQuestions([]);
+        setTriviaAnswers({});
+        setTriviaLoading(false);
+        setTriviaGenerating(false);
+        setTriviaError("");
 
         if (!socket.connected) {
             setPlaybackJoinStatus("failed");
@@ -571,6 +675,16 @@ function App() {
         setChatLoading(false);
         setChatSending(false);
         setChatError("");
+        setOnlineParticipants([]);
+        setPresenceNotice("");
+        triviaLoadRequestRef.current += 1;
+        triviaGenerationRequestRef.current += 1;
+        triviaGeneratingRef.current = false;
+        setTriviaQuestions([]);
+        setTriviaAnswers({});
+        setTriviaLoading(false);
+        setTriviaGenerating(false);
+        setTriviaError("");
     }
 
     function sendChatMessage(event) {
@@ -611,6 +725,63 @@ function App() {
                 setChatDraft("");
             }
         );
+    }
+
+    async function generateTrivia() {
+        const watchSpaceId = activeWatchSpaceIdRef.current;
+        if (!watchSpaceId || triviaGeneratingRef.current) return;
+
+        const token = localStorage.getItem("token");
+        if (!token) {
+            setTriviaError("Your session has expired. Sign in again to generate trivia.");
+            return;
+        }
+
+        triviaLoadRequestRef.current += 1;
+        const requestId = ++triviaGenerationRequestRef.current;
+        triviaGeneratingRef.current = true;
+        setTriviaGenerating(true);
+        setTriviaError("");
+        try {
+            const response = await fetch(
+                `http://localhost:5000/api/watch-spaces/${encodeURIComponent(watchSpaceId)}/trivia/generate`,
+                {
+                    method: "POST",
+                    headers: { Authorization: `Bearer ${token}` },
+                }
+            );
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok || !data.success) {
+                throw new Error(data.message || "Unable to generate trivia.");
+            }
+            if (!Array.isArray(data.triviaQuestions)) {
+                throw new Error("The server returned an invalid trivia response.");
+            }
+            if (
+                activeWatchSpaceIdRef.current !== watchSpaceId ||
+                triviaGenerationRequestRef.current !== requestId
+            ) {
+                return;
+            }
+
+            setTriviaQuestions(data.triviaQuestions);
+            setTriviaAnswers({});
+        } catch (error) {
+            if (
+                activeWatchSpaceIdRef.current === watchSpaceId &&
+                triviaGenerationRequestRef.current === requestId
+            ) {
+                setTriviaError(error.message || "Unable to generate trivia.");
+            }
+        } finally {
+            if (
+                activeWatchSpaceIdRef.current === watchSpaceId &&
+                triviaGenerationRequestRef.current === requestId
+            ) {
+                triviaGeneratingRef.current = false;
+                setTriviaGenerating(false);
+            }
+        }
     }
 
     function sendPlaybackControl(action, requestedPosition = playbackPosition) {
@@ -950,6 +1121,44 @@ function App() {
                                     {playbackError && (
                                         <p className="message message-error" role="alert">{playbackError}</p>
                                     )}
+                                    <section className="presence-panel" aria-labelledby="presence-heading">
+                                        <div className="presence-heading">
+                                            <div>
+                                                <p className="section-kicker">IN THE ROOM</p>
+                                                <h3 id="presence-heading">Online participants</h3>
+                                            </div>
+                                            <span className="presence-count">
+                                                {onlineParticipants.length} online
+                                            </span>
+                                        </div>
+                                        {presenceNotice && (
+                                            <p className="presence-notice" role="status" aria-live="polite">
+                                                {presenceNotice}
+                                            </p>
+                                        )}
+                                        {onlineParticipants.length > 0 ? (
+                                            <ul className="presence-list">
+                                                {onlineParticipants.map((participant) => (
+                                                    <li className="presence-participant" key={participant.userId}>
+                                                        <span className="presence-person">
+                                                            <strong>{participant.name}</strong>
+                                                            <span>{participant.role}</span>
+                                                        </span>
+                                                        <span className="presence-status">
+                                                            <span aria-hidden="true" />
+                                                            Online
+                                                        </span>
+                                                    </li>
+                                                ))}
+                                            </ul>
+                                        ) : (
+                                            <p className="presence-empty" role="status">
+                                                {connectionStatus === "Connected"
+                                                    ? "Waiting for the participant list…"
+                                                    : "Participants will appear when the connection is restored."}
+                                            </p>
+                                        )}
+                                    </section>
                                     <section className="chat-panel" aria-labelledby="chat-heading">
                                         <div className="chat-heading">
                                             <div>
@@ -1009,6 +1218,112 @@ function App() {
                                                 <p className="message message-error" role="alert">{chatError}</p>
                                             )}
                                         </form>
+                                    </section>
+                                    <section className="trivia-panel" aria-labelledby="trivia-heading">
+                                        <div className="trivia-heading">
+                                            <div>
+                                                <p className="section-kicker">TIMELINE-BASED AI</p>
+                                                <h3 id="trivia-heading">Watch Space trivia</h3>
+                                                <p>Test what you noticed in the story so far.</p>
+                                            </div>
+                                            <button
+                                                className="primary-button playback-button"
+                                                type="button"
+                                                onClick={generateTrivia}
+                                                disabled={
+                                                    triviaGenerating ||
+                                                    triviaLoading ||
+                                                    playbackJoinStatus !== "joined"
+                                                }
+                                            >
+                                                {triviaGenerating ? "Generating…" : "Generate Trivia"}
+                                            </button>
+                                        </div>
+                                        {triviaLoading && (
+                                            <p className="trivia-state" role="status" aria-live="polite">
+                                                <span className="button-spinner" aria-hidden="true" />
+                                                Loading saved trivia…
+                                            </p>
+                                        )}
+                                        {triviaError && (
+                                            <p className="message message-error" role="alert">{triviaError}</p>
+                                        )}
+                                        {!triviaLoading && !triviaError && triviaQuestions.length === 0 && (
+                                            <p className="trivia-empty">
+                                                No trivia questions yet. Generate questions from this Watch Space’s timeline.
+                                            </p>
+                                        )}
+                                        {triviaQuestions.length > 0 && (
+                                            <ol className="trivia-list">
+                                                {triviaQuestions.map((question, index) => {
+                                                    const questionKey = question._id
+                                                        ? String(question._id)
+                                                        : `${playbackSpaceId}-${index}`;
+                                                    const selectedAnswer = triviaAnswers[questionKey];
+                                                    const hasAnswered = selectedAnswer !== undefined;
+                                                    const isCorrect = selectedAnswer === question.correctAnswer;
+
+                                                    return (
+                                                        <li className="trivia-question" key={questionKey}>
+                                                            <div className="trivia-question-heading">
+                                                                <h4>{question.question}</h4>
+                                                                <time>
+                                                                    {formatPlaybackTime(question.timestampSeconds)}
+                                                                </time>
+                                                            </div>
+                                                            <fieldset className="trivia-choices">
+                                                                <legend className="visually-hidden">
+                                                                    Choose an answer for question {index + 1}
+                                                                </legend>
+                                                                {question.choices.map((choice, choiceIndex) => {
+                                                                    const choiceId = `${questionKey}-choice-${choiceIndex}`;
+                                                                    const isSelected = selectedAnswer === choice;
+                                                                    const isCorrectChoice =
+                                                                        hasAnswered && choice === question.correctAnswer;
+
+                                                                    return (
+                                                                        <label
+                                                                            className={[
+                                                                                "trivia-choice",
+                                                                                isSelected ? "trivia-choice-selected" : "",
+                                                                                isCorrectChoice ? "trivia-choice-correct" : "",
+                                                                                isSelected && !isCorrect ? "trivia-choice-incorrect" : "",
+                                                                            ].filter(Boolean).join(" ")}
+                                                                            htmlFor={choiceId}
+                                                                            key={choiceId}
+                                                                        >
+                                                                            <input
+                                                                                id={choiceId}
+                                                                                type="radio"
+                                                                                name={`trivia-${questionKey}`}
+                                                                                value={choice}
+                                                                                checked={isSelected}
+                                                                                onChange={() => setTriviaAnswers((current) => ({
+                                                                                    ...current,
+                                                                                    [questionKey]: choice,
+                                                                                }))}
+                                                                            />
+                                                                            <span>{choice}</span>
+                                                                        </label>
+                                                                    );
+                                                                })}
+                                                            </fieldset>
+                                                            {hasAnswered && (
+                                                                <div
+                                                                    className={`trivia-feedback ${isCorrect ? "trivia-feedback-correct" : "trivia-feedback-incorrect"}`}
+                                                                    role="status"
+                                                                >
+                                                                    <strong>
+                                                                        {isCorrect ? "Correct!" : "Not quite."}
+                                                                    </strong>
+                                                                    <p>{question.explanation}</p>
+                                                                </div>
+                                                            )}
+                                                        </li>
+                                                    );
+                                                })}
+                                            </ol>
+                                        )}
                                     </section>
                                 </>
                             )}
