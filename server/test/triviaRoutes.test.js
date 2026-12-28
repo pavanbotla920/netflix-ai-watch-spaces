@@ -193,6 +193,66 @@ test("owner uses mocked Gemini response and saves five validated questions", asy
     );
 });
 
+test("trivia prompt separates natural user wording from machine-readable field names", async (t) => {
+    const harness = await createHarness(t);
+    const events = timelineEvents.map((event, index) => ({
+        ...event,
+        timestampSeconds: index * 2,
+    }));
+    const questions = createQuestions(events);
+    questions[0].question = "What is the title of the event at 0 seconds?";
+    questions[0].explanation = "The event title identifies the opening scene.";
+
+    globalThis.fetch = async (_url, options) => {
+        const prompt = JSON.parse(options.body).contents[0].parts[0].text;
+        assert.match(prompt, /natural, user-facing language/i);
+        assert.match(prompt, /such as 'at 0 seconds'/i);
+        assert.match(prompt, /machine-readable output only/i);
+        return {
+            ok: true,
+            json: async () => providerResponse(questions),
+        };
+    };
+
+    const result = await generateTrivia(events);
+
+    assert.equal(result[0].question, "What is the title of the event at 0 seconds?");
+    assert.equal(result[0].explanation, "The event title identifies the opening scene.");
+    assert.equal(result[0].timestampSeconds, 0);
+    assert.deepEqual(result[0].sourceTimelineEventIds, [String(events[0]._id)]);
+});
+
+test("trivia rejects internal field names in user-facing question and explanation text", async (t) => {
+    const harness = await createHarness(t);
+    const cases = [
+        {
+            question: "What happens at timestampSeconds 0?",
+            explanation: "The timeline supports this answer.",
+        },
+        {
+            question: "What happens at 0 seconds?",
+            explanation: "sourceEventId points to the supporting record.",
+        },
+    ];
+
+    for (const invalidWording of cases) {
+        const questions = createQuestions();
+        questions[0] = { ...questions[0], ...invalidWording };
+        globalThis.fetch = async () => ({
+            ok: true,
+            json: async () => providerResponse(questions),
+        });
+
+        await assert.rejects(
+            generateTrivia(timelineEvents),
+            (error) =>
+                error instanceof TriviaGenerationError &&
+                error.statusCode === 502 &&
+                error.code === "INVALID_QUESTION"
+        );
+    }
+});
+
 test("admin may generate trivia for another user's Watch Space", async (t) => {
     const harness = await createHarness(t, {
         events: timelineEvents.map((event) => ({

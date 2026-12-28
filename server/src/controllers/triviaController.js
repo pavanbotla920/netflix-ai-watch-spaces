@@ -3,6 +3,7 @@ const TimelineEvent = require("../models/TimelineEvent");
 const TriviaQuestion = require("../models/TriviaQuestion");
 const User = require("../models/User");
 const WatchSpace = require("../models/WatchSpace");
+const { isWatchSpaceMember } = require("../utils/watchSpaceMembership");
 const {
     generateTrivia,
     TriviaGenerationError,
@@ -27,11 +28,6 @@ const getWatchSpace = async (watchSpaceId, res) => {
     }
     return watchSpace;
 };
-
-const isWatchSpaceMember = (watchSpace, userId) =>
-    watchSpace.participantIds.some(
-        (participantId) => participantId.toString() === String(userId)
-    );
 
 const generateWatchSpaceTrivia = async (req, res) => {
     try {

@@ -19,7 +19,10 @@ const createHarness = (overrides = {}) => {
     const watchSpace = {
         _id: watchSpaceId,
         hostUserId,
-        participantIds: [hostUserId, participantUserId],
+        participantIds: overrides.participantIds || [
+            hostUserId,
+            participantUserId,
+        ],
         status: "scheduled",
         playback: {
             state: "paused",
@@ -119,6 +122,21 @@ test("host can play and broadcasts a timestamped playback state", async (t) => {
     assert.ok(harness.watchSpace.playback.startedAt instanceof Date);
     assert.equal(harness.broadcasts.at(-1).event, "playback:updated");
     assert.equal(harness.broadcasts.at(-1).data.action, "play");
+});
+
+test("Watch Space owner can reopen and control their room if absent from participantIds", async (t) => {
+    const harness = createHarness({ participantIds: [participantUserId] });
+    t.after(harness.restore);
+    const host = harness.connect(hostUserId);
+
+    const joinAcknowledgement = await joinWatchSpace(host);
+    const controlAcknowledgement = await controlPlayback(host, "pause", 12);
+
+    assert.equal(joinAcknowledgement.success, true);
+    assert.equal(controlAcknowledgement.success, true);
+    assert.equal(host.rooms.has(roomName), true);
+    assert.equal(harness.watchSpace.playback.state, "paused");
+    assert.equal(harness.watchSpace.playback.positionSeconds, 12);
 });
 
 test("host pause persists the latest position and clears the play anchor", async (t) => {

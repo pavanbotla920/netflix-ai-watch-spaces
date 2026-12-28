@@ -2,6 +2,7 @@ const mongoose = require("mongoose");
 const TimelineEvent = require("../models/TimelineEvent");
 const User = require("../models/User");
 const WatchSpace = require("../models/WatchSpace");
+const { isWatchSpaceMember } = require("../utils/watchSpaceMembership");
 
 const MAX_TITLE_LENGTH = 120;
 const MAX_DESCRIPTION_LENGTH = 2000;
@@ -116,10 +117,7 @@ const getTimelineEvents = async (req, res) => {
         const watchSpace = await getWatchSpace(req.params.watchSpaceId, res);
         if (!watchSpace) return;
 
-        const isMember = watchSpace.participantIds.some(
-            (participantId) => participantId.toString() === String(req.user.id)
-        );
-        if (!isMember) {
+        if (!isWatchSpaceMember(watchSpace, req.user.id)) {
             return res.status(403).json({
                 success: false,
                 message: "You are not a member of this Watch Space.",

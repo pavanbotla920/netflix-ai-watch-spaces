@@ -1,5 +1,6 @@
 
 const WatchSpace = require("../models/WatchSpace");
+const { isWatchSpaceMember } = require("../utils/watchSpaceMembership");
 
 // Generate a unique invite code
 const generateInviteCode = () => {
@@ -114,6 +115,10 @@ const getWatchSpaces = async (req, res) => {
     try {
         const watchSpaces = await WatchSpace.find({
             status: { $in: ["scheduled", "live"] },
+            $or: [
+                { hostUserId: req.user.id },
+                { participantIds: req.user.id },
+            ],
         })
             .populate("hostUserId", "name email")
             .select("-inviteCode")
@@ -168,9 +173,7 @@ const joinWatchSpace = async (req, res) => {
         }
 
         // Check whether user has already joined
-        const alreadyJoined = watchSpace.participantIds.some(
-            (id) => id.toString() === req.user.id
-        );
+        const alreadyJoined = isWatchSpaceMember(watchSpace, req.user.id);
 
         if (alreadyJoined) {
             return res.status(400).json({

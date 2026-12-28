@@ -68,6 +68,23 @@ requests safely. Generation returns HTTP 422 when the Watch Space has fewer
 than three timeline events. The generated questions are validated against the
 provided timeline event IDs and timestamps before they are stored.
 
+#### Contextual Q&A API
+
+Authenticated Watch Space members can ask questions grounded in that room's
+timeline. Answers use at most the 20 most recent events at or before the
+submitted playback position; requests with no such events return HTTP 422.
+The backend validates every returned citation against the exact supplied event
+IDs and timestamps.
+
+- `POST /api/watch-spaces/:watchSpaceId/qa` — Ask a question about the story
+  so far. The request body is `{ "question": "...", "timestampSeconds": 120 }`.
+  Questions may contain up to 500 characters. The response includes `answer`
+  and `citations` with each event ID, timestamp, and title.
+
+This endpoint requires `Authorization: Bearer <JWT>` and Watch Space membership.
+It reuses the backend-only `GEMINI_API_KEY` and `GEMINI_MODEL` configuration
+documented above; no additional package or environment variable is needed.
+
 ### 3. Dashboard and Recommendations
 - Watch history
 - Personalized recommendations

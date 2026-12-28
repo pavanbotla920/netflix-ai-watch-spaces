@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import socket, { connectSocket } from "./socket";
+import ContextualQaPanel from "./components/ContextualQaPanel";
+import TimelineEventPanel from "./components/TimelineEventPanel";
+import { authApi } from "./services/authApi";
 import "./App.css";
 
 const formatPlaybackTime = (seconds) => {
@@ -38,11 +41,13 @@ const getSynchronizedPosition = (playback, serverTime) => {
 };
 
 function App() {
+    const [authMode, setAuthMode] = useState("signIn");
+    const [name, setName] = useState("");
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [isAuthenticated, setIsAuthenticated] = useState(() => Boolean(localStorage.getItem("token")));
-    const [loginError, setLoginError] = useState("");
+    const [authError, setAuthError] = useState("");
     const [connectionStatus, setConnectionStatus] = useState(() =>
         localStorage.getItem("token") ? "Connecting" : "Not connected"
     );
@@ -95,6 +100,7 @@ function App() {
     const triviaLoadRequestRef = useRef(0);
     const triviaGenerationRequestRef = useRef(0);
     const triviaGeneratingRef = useRef(false);
+    const authSubmittingRef = useRef(false);
 
     const loadTrivia = useCallback(async (watchSpaceId) => {
         if (activeWatchSpaceIdRef.current !== watchSpaceId) return;
@@ -431,37 +437,53 @@ function App() {
 
     async function handleSubmit(event) {
         event.preventDefault();
-        if (isSubmitting) return;
+        if (authSubmittingRef.current) return;
 
+        const isRegistering = authMode === "register";
+        if (isRegistering && !name.trim()) {
+            setAuthError("Enter your name to create an account.");
+            return;
+        }
+        if (isRegistering && password.length < 8) {
+            setAuthError("Password must be at least 8 characters long.");
+            return;
+        }
+
+        authSubmittingRef.current = true;
         setIsSubmitting(true);
-        setLoginError("");
+        setAuthError("");
 
         try {
-            const response = await fetch("http://localhost:5000/api/auth/login", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ email, password }),
-            });
-            const data = await response.json().catch(() => ({}));
-
-            if (!response.ok || !data.success) {
-                throw new Error(data.message || "We couldn't sign you in. Please try again.");
-            }
-            if (typeof data.token !== "string" || !data.token) {
-                throw new Error("Sign-in succeeded, but no access token was returned.");
-            }
+            const data = isRegistering
+                ? await authApi.register({ name: name.trim(), email, password })
+                : await authApi.signIn({ email, password });
 
             localStorage.setItem("token", data.token);
             setCurrentUserId(data.user?.id ? String(data.user.id) : null);
             setIsAuthenticated(true);
+            setPassword("");
             setConnectionStatus("Connecting");
             setConnectionError("");
             setIdentityError("");
         } catch (error) {
-            setLoginError(error.message || "Unable to sign in right now. Please try again.");
+            setAuthError(
+                error.message ||
+                (isRegistering
+                    ? "Unable to create your account right now. Please try again."
+                    : "Unable to sign in right now. Please try again.")
+            );
         } finally {
+            authSubmittingRef.current = false;
             setIsSubmitting(false);
         }
+    }
+
+    function switchAuthMode() {
+        setAuthMode((current) =>
+            current === "signIn" ? "register" : "signIn"
+        );
+        setPassword("");
+        setAuthError("");
     }
 
     function handleLogout() {
@@ -472,8 +494,9 @@ function App() {
         setIsAuthenticated(false);
         setCurrentUserId(null);
         setEmail("");
+        setName("");
         setPassword("");
-        setLoginError("");
+        setAuthError("");
         setConnectionError("");
         setConnectionStatus("Not connected");
         setWatchSpaces([]);
@@ -963,7 +986,7 @@ function App() {
                         <div className="spaces-heading">
                             <div>
                                 <p className="section-kicker">ON THE SCREEN</p>
-                                <h2 id="spaces-heading">Available spaces</h2>
+                                <h2 id="spaces-heading">Your Watch Spaces</h2>
                             </div>
                             <button className="refresh-button" type="button" onClick={fetchWatchSpaces} disabled={listLoading}>
                                 {listLoading ? "Refreshing…" : "Refresh"}
@@ -1020,7 +1043,7 @@ function App() {
                                                 : playbackSpace?._id === (space._id || space.id) ||
                                                     playbackSpace?.id === (space._id || space.id)
                                                     ? "Open player"
-                                                    : "Join / Open"}
+                                                    : "Open player"}
                                         </button>
                                     </article>
                                 ))}
@@ -1325,6 +1348,15 @@ function App() {
                                             </ol>
                                         )}
                                     </section>
+                                    <ContextualQaPanel
+                                        key={playbackSpaceId}
+                                        watchSpaceId={playbackSpaceId}
+                                        playbackPosition={playbackPosition}
+                                    />
+                                    <TimelineEventPanel
+                                        key={`timeline-${playbackSpaceId}`}
+                                        watchSpaceId={playbackSpaceId}
+                                    />
                                 </>
                             )}
                         </section>
@@ -1341,18 +1373,47 @@ function App() {
                             <span>ONE PLAY BUTTON. EVERYONE, IN SYNC.</span>
                         </div>
                     </section>
-                    <section className="access-panel" aria-label="Sign in">
+                    <section
+                        className="access-panel"
+                        aria-label={authMode === "register" ? "Create account" : "Sign in"}
+                    >
                         <>
                             <div className="panel-heading">
-                                <span className="panel-kicker">WELCOME BACK</span>
-                                <h2>Sign in to your space</h2>
-                                <p>Your next movie night is just around the corner.</p>
+                                <span className="panel-kicker">
+                                    {authMode === "register" ? "JOIN WATCH SPACES" : "WELCOME BACK"}
+                                </span>
+                                <h2>
+                                    {authMode === "register"
+                                        ? "Create your account"
+                                        : "Sign in to your space"}
+                                </h2>
+                                <p>
+                                    {authMode === "register"
+                                        ? "Create an account to start watching together."
+                                        : "Your next movie night is just around the corner."}
+                                </p>
                             </div>
                             <form className="login-form" onSubmit={handleSubmit}>
+                                {authMode === "register" && (
+                                    <div className="field">
+                                        <label htmlFor="name">Name</label>
+                                        <input
+                                            autoComplete="name"
+                                            id="name"
+                                            name="name"
+                                            type="text"
+                                            value={name}
+                                            onChange={(event) => setName(event.target.value)}
+                                            placeholder="Your name"
+                                            required
+                                            disabled={isSubmitting}
+                                        />
+                                    </div>
+                                )}
                                 <div className="field">
                                     <label htmlFor="email">Email address</label>
                                     <input
-                                        autoComplete="email"
+                                        autoComplete={authMode === "register" ? "email" : "username"}
                                         id="email"
                                         name="email"
                                         type="email"
@@ -1360,6 +1421,7 @@ function App() {
                                         onChange={(event) => setEmail(event.target.value)}
                                         placeholder="you@example.com"
                                         required
+                                        disabled={isSubmitting}
                                     />
                                 </div>
                                 <div className="field">
@@ -1369,23 +1431,53 @@ function App() {
                                         id="password"
                                         name="password"
                                         type="password"
+                                        autoComplete={
+                                            authMode === "register"
+                                                ? "new-password"
+                                                : "current-password"
+                                        }
                                         value={password}
                                         onChange={(event) => setPassword(event.target.value)}
-                                        placeholder="Enter your password"
+                                        placeholder={
+                                            authMode === "register"
+                                                ? "At least 8 characters"
+                                                : "Enter your password"
+                                        }
+                                        minLength={authMode === "register" ? 8 : undefined}
                                         required
+                                        disabled={isSubmitting}
                                     />
                                 </div>
-                                {loginError && (
-                                    <p className="message message-error" role="alert">{loginError}</p>
+                                {authError && (
+                                    <p className="message message-error" role="alert">{authError}</p>
                                 )}
                                 <button className="primary-button" type="submit" disabled={isSubmitting}>
                                     {isSubmitting ? (
-                                        <><span className="button-spinner" aria-hidden="true" /> Signing you in…</>
+                                        <>
+                                            <span className="button-spinner" aria-hidden="true" />
+                                            {authMode === "register" ? "Creating account…" : "Signing you in…"}
+                                        </>
                                     ) : (
-                                        <>Enter your space <span aria-hidden="true">↗</span></>
+                                        <>
+                                            {authMode === "register" ? "Create account" : "Enter your space"}
+                                            <span aria-hidden="true">↗</span>
+                                        </>
                                     )}
                                 </button>
                             </form>
+                            <p className="auth-mode-prompt">
+                                {authMode === "register"
+                                    ? "Already have an account?"
+                                    : "New to Watch Spaces?"}
+                                <button
+                                    className="auth-mode-toggle"
+                                    type="button"
+                                    onClick={switchAuthMode}
+                                    disabled={isSubmitting}
+                                >
+                                    {authMode === "register" ? "Sign in" : "Create account"}
+                                </button>
+                            </p>
                             <p className="privacy-note">
                                 <span aria-hidden="true">◆</span> Your seat is saved for you.
                             </p>

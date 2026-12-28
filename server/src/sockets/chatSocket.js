@@ -2,6 +2,7 @@ const mongoose = require("mongoose");
 const ChatMessage = require("../models/ChatMessage");
 const User = require("../models/User");
 const WatchSpace = require("../models/WatchSpace");
+const { isWatchSpaceMember } = require("../utils/watchSpaceMembership");
 
 const MAX_MESSAGE_LENGTH = 500;
 const CHAT_HISTORY_LIMIT = 50;
@@ -18,9 +19,7 @@ const getMemberWatchSpace = async (socket, watchSpaceId) => {
     }
 
     const userId = String(socket.data.userId || "");
-    const isMember = watchSpace.participantIds.some(
-        (participantId) => participantId.toString() === userId
-    );
+    const isMember = isWatchSpaceMember(watchSpace, userId);
 
     if (!isMember) {
         return { error: "You are not a member of this Watch Space." };

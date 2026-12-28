@@ -16,6 +16,10 @@ const {
     generateWatchSpaceTrivia,
     getWatchSpaceTrivia,
 } = require("../controllers/triviaController");
+const { answerContextualQuestion } = require("../controllers/contextualQaController");
+const {
+    requireWatchSpaceMember,
+} = require("../middleware/watchSpaceMemberMiddleware");
 
 // Create a Watch Space
 router.post("/", protect, createWatchSpace);
@@ -39,5 +43,11 @@ router.post(
     generateWatchSpaceTrivia
 );
 router.get("/:watchSpaceId/trivia", protect, getWatchSpaceTrivia);
+router.post(
+    "/:watchSpaceId/qa",
+    protect,
+    requireWatchSpaceMember,
+    answerContextualQuestion
+);
 
 module.exports = router;

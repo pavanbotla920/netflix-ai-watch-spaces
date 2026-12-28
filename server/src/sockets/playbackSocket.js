@@ -1,6 +1,7 @@
 
 const mongoose = require("mongoose");
 const WatchSpace = require("../models/WatchSpace");
+const { isWatchSpaceMember } = require("../utils/watchSpaceMembership");
 
 const getRoomName = (watchSpaceId) => `watch-space:${watchSpaceId}`;
 const isValidPosition = (positionSeconds) =>
@@ -51,11 +52,7 @@ const registerPlaybackHandlers = (io, joinWatchSpaceWithPresence) => {
                     });
                 }
 
-                const isMember = watchSpace.participantIds.some(
-                    (id) => id.toString() === socket.data.userId
-                );
-
-                if (!isMember) {
+                if (!isWatchSpaceMember(watchSpace, socket.data.userId)) {
                     return callback?.({
                         success: false,
                         message: "You are not a member of this Watch Space.",
@@ -132,11 +129,7 @@ const registerPlaybackHandlers = (io, joinWatchSpaceWithPresence) => {
 
                 const userId = socket.data.userId;
 
-                const isMember = watchSpace.participantIds.some(
-                    (id) => id.toString() === userId
-                );
-
-                if (!isMember) {
+                if (!isWatchSpaceMember(watchSpace, userId)) {
                     return callback?.({
                         success: false,
                         message: "You are not a member of this Watch Space.",
