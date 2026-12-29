@@ -16,6 +16,11 @@ const watchSpaceSchema = new mongoose.Schema(
             trim: true,
         },
 
+        titleRef: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "Title",
+        },
+
         hostUserId: {
             type: mongoose.Schema.Types.ObjectId,
             ref: "User",

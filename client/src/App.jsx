@@ -1,9 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import socket, { connectSocket } from "./socket";
 import ContextualQaPanel from "./components/ContextualQaPanel";
+import RecommendationRail from "./components/RecommendationRail";
 import TimelineEventPanel from "./components/TimelineEventPanel";
 import { authApi } from "./services/authApi";
+import { recommendationApi } from "./services/recommendationApi";
+import { viewingProgressApi } from "./services/viewingProgressApi";
+import {
+    createViewingDurationTracker,
+    hasCompletedActivePlayback,
+    isVerifiedTitleVideo,
+} from "./utils/viewingDurationTracker";
 import "./App.css";
+
+const PROGRESS_SNAPSHOT_INTERVAL_MS = 10000;
 
 const formatPlaybackTime = (seconds) => {
     if (!Number.isFinite(seconds)) return "0:00";
@@ -55,6 +65,9 @@ function App() {
     const [watchSpaces, setWatchSpaces] = useState([]);
     const [listLoading, setListLoading] = useState(false);
     const [listError, setListError] = useState("");
+    const [recommendations, setRecommendations] = useState([]);
+    const [recommendationsLoading, setRecommendationsLoading] = useState(false);
+    const [recommendationsError, setRecommendationsError] = useState("");
     const [createForm, setCreateForm] = useState({
         roomName: "",
         titleId: "",
@@ -77,6 +90,7 @@ function App() {
     const [playbackError, setPlaybackError] = useState("");
     const [playbackNotice, setPlaybackNotice] = useState("");
     const [playbackActionPending, setPlaybackActionPending] = useState(false);
+    const [viewingProgressNotice, setViewingProgressNotice] = useState("");
     const [joiningSpaceId, setJoiningSpaceId] = useState("");
     const [chatMessages, setChatMessages] = useState([]);
     const [chatDraft, setChatDraft] = useState("");
@@ -101,6 +115,263 @@ function App() {
     const triviaGenerationRequestRef = useRef(0);
     const triviaGeneratingRef = useRef(false);
     const authSubmittingRef = useRef(false);
+    const recommendationRequestRef = useRef(0);
+    const viewingDurationTrackerRef = useRef(null);
+    if (viewingDurationTrackerRef.current == null) {
+        viewingDurationTrackerRef.current = createViewingDurationTracker();
+    }
+    const viewingProgressContextRef = useRef(null);
+
+    const saveViewingProgressSnapshot = useCallback((context, completed = false) => {
+        if (
+            !context?.loaded ||
+            !context.titleId ||
+            !isVerifiedTitleVideo(videoRef.current, context.titleId)
+        ) {
+            return;
+        }
+
+        context.enabled = true;
+        const pending = context.pendingSnapshot;
+        const watchedSeconds = Math.max(
+            context.savedWatchedSeconds,
+            viewingDurationTrackerRef.current.watchedSeconds,
+            pending?.watchedSeconds || 0
+        );
+        const shouldSend =
+            Boolean(pending) ||
+            watchedSeconds > context.savedWatchedSeconds ||
+            (completed && !context.completed);
+        if (!shouldSend) return;
+
+        context.pendingSnapshot = {
+            watchedSeconds,
+            completed:
+                context.completed ||
+                completed ||
+                Boolean(pending?.completed),
+        };
+        if (context.writeInProgress) return;
+
+        context.writeInProgress = true;
+        const drainSnapshots = async () => {
+            while (context.pendingSnapshot) {
+                const snapshot = context.pendingSnapshot;
+                context.pendingSnapshot = null;
+                try {
+                    const interaction = await viewingProgressApi.save(
+                        context.watchSpaceId,
+                        snapshot
+                    );
+                    const savedSeconds = Number(interaction?.watchedSeconds);
+                    context.savedWatchedSeconds = Math.max(
+                        context.savedWatchedSeconds,
+                        Number.isFinite(savedSeconds)
+                            ? savedSeconds
+                            : snapshot.watchedSeconds
+                    );
+                    context.completed ||= snapshot.completed;
+                    if (viewingProgressContextRef.current === context) {
+                        viewingDurationTrackerRef.current.setMinimumTotal(
+                            context.savedWatchedSeconds
+                        );
+                        setViewingProgressNotice("");
+                    }
+                } catch {
+                    const newerPending = context.pendingSnapshot;
+                    context.pendingSnapshot = {
+                        watchedSeconds: Math.max(
+                            snapshot.watchedSeconds,
+                            newerPending?.watchedSeconds || 0
+                        ),
+                        completed:
+                            snapshot.completed ||
+                            Boolean(newerPending?.completed),
+                    };
+                    if (viewingProgressContextRef.current === context) {
+                        setViewingProgressNotice(
+                            "Viewing progress sync failed; it will retry while this room remains open."
+                        );
+                    }
+                    break;
+                }
+            }
+            context.writeInProgress = false;
+        };
+        void drainSnapshots();
+    }, []);
+
+    const loadViewingProgress = useCallback(async (watchSpaceId) => {
+        const context = viewingProgressContextRef.current;
+        if (!context || context.watchSpaceId !== watchSpaceId) return;
+
+        try {
+            const progress = await viewingProgressApi.get(watchSpaceId);
+            if (
+                viewingProgressContextRef.current !== context ||
+                activeWatchSpaceIdRef.current !== watchSpaceId
+            ) {
+                return;
+            }
+            if (
+                context.expectedTitleId &&
+                String(progress.titleId) !== context.expectedTitleId
+            ) {
+                throw new Error("The Watch Space Title reference did not match.");
+            }
+
+            context.titleId = String(progress.titleId);
+            context.loaded = true;
+            context.savedWatchedSeconds = Math.max(
+                context.savedWatchedSeconds,
+                Number(progress.watchedSeconds) || 0
+            );
+            context.completed ||= progress.completed === true;
+            viewingDurationTrackerRef.current.setMinimumTotal(
+                context.savedWatchedSeconds
+            );
+
+            if (!isVerifiedTitleVideo(videoRef.current, context.titleId)) {
+                context.enabled = false;
+                setViewingProgressNotice(
+                    "Progress tracking is disabled for this unverified demo video."
+                );
+                return;
+            }
+
+            context.enabled = true;
+            setViewingProgressNotice("");
+            const video = videoRef.current;
+            if (
+                context.joined &&
+                socket.connected &&
+                document.visibilityState !== "hidden" &&
+                video &&
+                !video.paused &&
+                !video.seeking &&
+                video.readyState >= 2
+            ) {
+                viewingDurationTrackerRef.current.start(
+                    video.currentTime,
+                    video.playbackRate
+                );
+            }
+        } catch (error) {
+            if (viewingProgressContextRef.current === context) {
+                context.loaded = false;
+                context.enabled = false;
+                setViewingProgressNotice(
+                    error.message ||
+                        "Progress tracking requires a published Title linked to this Watch Space."
+                );
+            }
+        }
+    }, []);
+
+    const isViewingProgressActive = useCallback((video, context) => {
+        if (
+            !video ||
+            !context?.loaded ||
+            !context.joined ||
+            context.watchSpaceId !== activeWatchSpaceIdRef.current ||
+            !socket.connected ||
+            document.visibilityState === "hidden" ||
+            video.paused ||
+            video.seeking ||
+            video.readyState < 2 ||
+            !isVerifiedTitleVideo(video, context.titleId)
+        ) {
+            return false;
+        }
+
+        context.enabled = true;
+        return true;
+    }, []);
+
+    const startViewingProgressSegment = useCallback(() => {
+        const video = videoRef.current;
+        const context = viewingProgressContextRef.current;
+        if (!isViewingProgressActive(video, context)) return;
+
+        viewingDurationTrackerRef.current.start(
+            video.currentTime,
+            video.playbackRate
+        );
+        setViewingProgressNotice("");
+    }, [isViewingProgressActive]);
+
+    const sampleViewingProgress = useCallback(() => {
+        const video = videoRef.current;
+        const context = viewingProgressContextRef.current;
+        const tracker = viewingDurationTrackerRef.current;
+        if (!video) return;
+
+        if (!isViewingProgressActive(video, context)) {
+            if (tracker.isActive) {
+                const mustDiscard =
+                    !context?.joined ||
+                    !socket.connected ||
+                    document.visibilityState === "hidden" ||
+                    !isVerifiedTitleVideo(video, context?.titleId);
+                if (mustDiscard) {
+                    tracker.discardSample();
+                } else {
+                    tracker.stop(video.currentTime, video.playbackRate);
+                }
+                saveViewingProgressSnapshot(context);
+            } else if (
+                !context?.joined ||
+                !socket.connected ||
+                document.visibilityState === "hidden" ||
+                !isVerifiedTitleVideo(video, context?.titleId)
+            ) {
+                tracker.discardSample();
+            }
+            return;
+        }
+
+        tracker.sample(video.currentTime, video.playbackRate);
+    }, [isViewingProgressActive, saveViewingProgressSnapshot]);
+
+    const stopViewingProgressSegment = useCallback((
+        clearSegmentProgress = false,
+        discardUnobserved = false
+    ) => {
+        const video = videoRef.current;
+        const context = viewingProgressContextRef.current;
+        const tracker = viewingDurationTrackerRef.current;
+        if (discardUnobserved) {
+            tracker.discardSample();
+        } else if (tracker.isActive) {
+            tracker.stop(video?.currentTime, video?.playbackRate);
+        }
+        if (clearSegmentProgress) tracker.clearSegmentProgress();
+        saveViewingProgressSnapshot(context);
+    }, [saveViewingProgressSnapshot]);
+
+    const handleVideoEnded = useCallback(() => {
+        const video = videoRef.current;
+        const context = viewingProgressContextRef.current;
+        const tracker = viewingDurationTrackerRef.current;
+        if (tracker.isActive) {
+            tracker.stop(video?.currentTime, video?.playbackRate);
+        }
+
+        const reachedEndThroughPlayback = hasCompletedActivePlayback(
+            video,
+            tracker
+        );
+        if (reachedEndThroughPlayback) {
+            saveViewingProgressSnapshot(context, true);
+        } else {
+            saveViewingProgressSnapshot(context);
+        }
+    }, [saveViewingProgressSnapshot]);
+
+    const handleVideoPause = useCallback(() => {
+        stopViewingProgressSegment();
+        if (videoRef.current?.ended) handleVideoEnded();
+    }, [handleVideoEnded, stopViewingProgressSegment]);
 
     const loadTrivia = useCallback(async (watchSpaceId) => {
         if (activeWatchSpaceIdRef.current !== watchSpaceId) return;
@@ -210,11 +481,16 @@ function App() {
 
                 setPlaybackJoinStatus("joined");
                 setPlaybackNotice(acknowledgement.message || "Joined Watch Space.");
+                const progressContext = viewingProgressContextRef.current;
+                if (progressContext?.watchSpaceId === watchSpaceId) {
+                    progressContext.joined = true;
+                    loadViewingProgress(watchSpaceId);
+                }
                 requestChatHistory(watchSpaceId);
                 loadTrivia(watchSpaceId);
             }
         );
-    }, [loadTrivia, requestChatHistory]);
+    }, [loadTrivia, loadViewingProgress, requestChatHistory]);
 
     useEffect(() => {
         const handleConnect = () => {
@@ -225,11 +501,19 @@ function App() {
             }
         };
         const handleDisconnect = () => {
+            stopViewingProgressSegment(false, true);
+            if (viewingProgressContextRef.current) {
+                viewingProgressContextRef.current.joined = false;
+            }
             setConnectionStatus("Disconnected");
             setOnlineParticipants([]);
             setPresenceNotice("Connection lost. Restoring Watch Space presence…");
         };
         const handleConnectError = (error) => {
+            stopViewingProgressSegment(false, true);
+            if (viewingProgressContextRef.current) {
+                viewingProgressContextRef.current.joined = false;
+            }
             setConnectionStatus("Connection failed");
             setConnectionError(error.message || "The watch-space server could not be reached.");
         };
@@ -329,7 +613,50 @@ function App() {
             socket.off("chat:history", handleChatHistory);
             socket.off("presence:updated", handlePresenceUpdated);
         };
-    }, [playbackSpaceId, requestPlaybackRoomJoin]);
+    }, [
+            playbackSpaceId,
+            requestPlaybackRoomJoin,
+            stopViewingProgressSegment,
+    ]);
+
+    useEffect(() => {
+            const handleVisibilityChange = () => {
+                if (document.visibilityState === "hidden") {
+                    stopViewingProgressSegment(false, true);
+                } else {
+                    startViewingProgressSegment();
+                }
+            };
+            const handlePageHide = () => stopViewingProgressSegment(false, true);
+
+            document.addEventListener("visibilitychange", handleVisibilityChange);
+            window.addEventListener("pagehide", handlePageHide);
+            return () => {
+                document.removeEventListener(
+                    "visibilitychange",
+                    handleVisibilityChange
+                );
+                window.removeEventListener("pagehide", handlePageHide);
+            };
+    }, [startViewingProgressSegment, stopViewingProgressSegment]);
+
+    useEffect(() => {
+            if (!playbackSpaceId) return undefined;
+
+            const intervalId = window.setInterval(() => {
+                sampleViewingProgress();
+                const context = viewingProgressContextRef.current;
+                if (context?.watchSpaceId === playbackSpaceId) {
+                    saveViewingProgressSnapshot(context);
+                }
+            }, PROGRESS_SNAPSHOT_INTERVAL_MS);
+
+            return () => window.clearInterval(intervalId);
+    }, [
+            playbackSpaceId,
+            sampleViewingProgress,
+            saveViewingProgressSnapshot,
+    ]);
 
     useEffect(() => {
         chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -429,6 +756,40 @@ function App() {
         return () => window.clearTimeout(loadTimer);
     }, [isAuthenticated, fetchWatchSpaces]);
 
+    const fetchRecommendations = useCallback(async () => {
+        const requestId = recommendationRequestRef.current + 1;
+        recommendationRequestRef.current = requestId;
+        setRecommendationsLoading(true);
+        setRecommendationsError("");
+
+        try {
+            const results = await recommendationApi.getRecommendations(10);
+            if (recommendationRequestRef.current === requestId) {
+                setRecommendations(results);
+            }
+        } catch (error) {
+            if (recommendationRequestRef.current === requestId) {
+                setRecommendations([]);
+                setRecommendationsError(
+                    error.message || "Unable to load recommendations."
+                );
+            }
+        } finally {
+            if (recommendationRequestRef.current === requestId) {
+                setRecommendationsLoading(false);
+            }
+        }
+    }, []);
+
+    useEffect(() => {
+        if (!isAuthenticated) return undefined;
+        const loadTimer = window.setTimeout(fetchRecommendations, 0);
+        return () => {
+            window.clearTimeout(loadTimer);
+            recommendationRequestRef.current += 1;
+        };
+    }, [isAuthenticated, fetchRecommendations]);
+
     useEffect(() => {
         if (isAuthenticated && localStorage.getItem("token") && !socket.connected) {
             connectSocket();
@@ -487,10 +848,16 @@ function App() {
     }
 
     function handleLogout() {
+        stopViewingProgressSegment();
+        if (viewingProgressContextRef.current) {
+            viewingProgressContextRef.current.joined = false;
+        }
         socket.disconnect();
         localStorage.removeItem("token");
         joinAttemptRef.current += 1;
         activeWatchSpaceIdRef.current = null;
+        viewingProgressContextRef.current = null;
+        viewingDurationTrackerRef.current.reset();
         setIsAuthenticated(false);
         setCurrentUserId(null);
         setEmail("");
@@ -501,6 +868,10 @@ function App() {
         setConnectionStatus("Not connected");
         setWatchSpaces([]);
         setListError("");
+        recommendationRequestRef.current += 1;
+        setRecommendations([]);
+        setRecommendationsLoading(false);
+        setRecommendationsError("");
         setCreateFeedback(null);
         setJoinFeedback(null);
         setIdentityError("");
@@ -512,6 +883,7 @@ function App() {
         setPlaybackError("");
         setPlaybackNotice("");
         setPlaybackActionPending(false);
+        setViewingProgressNotice("");
         setJoiningSpaceId("");
         setChatMessages([]);
         setChatDraft("");
@@ -645,6 +1017,29 @@ function App() {
             return;
         }
 
+        stopViewingProgressSegment();
+        if (viewingProgressContextRef.current) {
+            viewingProgressContextRef.current.joined = false;
+        }
+        viewingDurationTrackerRef.current.reset();
+        const titleRef =
+            typeof space.titleRef === "object"
+                ? space.titleRef?._id
+                : space.titleRef;
+        viewingProgressContextRef.current = {
+            watchSpaceId,
+            expectedTitleId: titleRef ? String(titleRef) : "",
+            titleId: null,
+            loaded: false,
+            enabled: false,
+            joined: false,
+            savedWatchedSeconds: 0,
+            completed: false,
+            pendingSnapshot: null,
+            writeInProgress: false,
+        };
+        setViewingProgressNotice("");
+
         joinAttemptRef.current += 1;
         activeWatchSpaceIdRef.current = watchSpaceId;
         setPlaybackSpace(space);
@@ -682,6 +1077,12 @@ function App() {
     }
 
     function closePlayback() {
+        stopViewingProgressSegment();
+        if (viewingProgressContextRef.current) {
+            viewingProgressContextRef.current.joined = false;
+        }
+        viewingProgressContextRef.current = null;
+        viewingDurationTrackerRef.current.reset();
         joinAttemptRef.current += 1;
         activeWatchSpaceIdRef.current = null;
         setJoiningSpaceId("");
@@ -692,6 +1093,7 @@ function App() {
         setVideoDuration(0);
         setPlaybackError("");
         setPlaybackNotice("");
+        setViewingProgressNotice("");
         setPlaybackActionPending(false);
         setChatMessages([]);
         setChatDraft("");
@@ -1051,6 +1453,13 @@ function App() {
                         )}
                     </section>
 
+                    <RecommendationRail
+                        recommendations={recommendations}
+                        loading={recommendationsLoading}
+                        error={recommendationsError}
+                        onRetry={fetchRecommendations}
+                    />
+
                     {playbackSpace && (
                         <section className="playback-panel" aria-labelledby="playback-heading">
                             <div className="playback-heading">
@@ -1086,10 +1495,27 @@ function App() {
                                             muted
                                             onLoadedMetadata={applyPlaybackState}
                                             onDurationChange={(event) => setVideoDuration(event.currentTarget.duration || 0)}
-                                            onTimeUpdate={(event) => setPlaybackPosition(event.currentTarget.currentTime)}
-                                            onError={() => setPlaybackError("The authorized demo video could not be loaded.")}
+                                            onPlaying={startViewingProgressSegment}
+                                            onTimeUpdate={(event) => {
+                                                setPlaybackPosition(event.currentTarget.currentTime);
+                                                sampleViewingProgress();
+                                            }}
+                                            onPause={handleVideoPause}
+                                            onWaiting={stopViewingProgressSegment}
+                                            onSeeking={() => stopViewingProgressSegment(true)}
+                                            onSeeked={startViewingProgressSegment}
+                                            onEnded={handleVideoEnded}
+                                            onError={() => {
+                                                stopViewingProgressSegment();
+                                                setPlaybackError("The authorized demo video could not be loaded.");
+                                            }}
                                         />
                                     </div>
+                                    {viewingProgressNotice && (
+                                        <p className="playback-hint" role="status">
+                                            {viewingProgressNotice}
+                                        </p>
+                                    )}
                                     <div className="playback-controls">
                                         <div className="playback-buttons">
                                             <button

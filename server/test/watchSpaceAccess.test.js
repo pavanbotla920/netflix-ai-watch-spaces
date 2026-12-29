@@ -8,6 +8,16 @@ const {
 } = require("../src/controllers/watchSpaceController");
 
 const userId = new mongoose.Types.ObjectId().toString();
+const titleId = new mongoose.Types.ObjectId();
+
+const createValidWatchSpace = (fields = {}) =>
+    new WatchSpace({
+        roomName: "Test room",
+        titleId: "legacy-title-id",
+        hostUserId: new mongoose.Types.ObjectId(),
+        inviteCode: "ABC234",
+        ...fields,
+    });
 
 const createResponse = () => ({
     statusCode: null,
@@ -20,6 +30,40 @@ const createResponse = () => ({
         this.body = body;
         return this;
     },
+});
+
+test("legacy Watch Space with only titleId remains valid and has no titleRef", async () => {
+    const watchSpace = createValidWatchSpace();
+
+    await watchSpace.validate();
+
+    assert.equal(watchSpace.titleId, "legacy-title-id");
+    assert.equal(watchSpace.titleRef, undefined);
+});
+
+test("Watch Space can retain titleId and reference a Title", async () => {
+    const watchSpace = createValidWatchSpace({ titleRef: titleId });
+
+    await watchSpace.validate();
+
+    assert.equal(watchSpace.titleId, "legacy-title-id");
+    assert.equal(String(watchSpace.titleRef), String(titleId));
+});
+
+test("Watch Space titleRef is optional", async () => {
+    const watchSpace = createValidWatchSpace({ titleRef: undefined });
+
+    await watchSpace.validate();
+
+    assert.equal(watchSpace.titleRef, undefined);
+});
+
+test("Watch Space rejects an invalid titleRef ObjectId", async () => {
+    const watchSpace = createValidWatchSpace({ titleRef: "not-an-object-id" });
+
+    await assert.rejects(watchSpace.validate(), (error) =>
+        Boolean(error.errors.titleRef)
+    );
 });
 
 test("creating a Watch Space records the creator as owner and member", async (t) => {

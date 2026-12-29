@@ -18,6 +18,10 @@ const {
 } = require("../controllers/triviaController");
 const { answerContextualQuestion } = require("../controllers/contextualQaController");
 const {
+    getViewingProgress,
+    recordViewingProgress,
+} = require("../controllers/viewingProgressController");
+const {
     requireWatchSpaceMember,
 } = require("../middleware/watchSpaceMemberMiddleware");
 
@@ -48,6 +52,18 @@ router.post(
     protect,
     requireWatchSpaceMember,
     answerContextualQuestion
+);
+router.post(
+    "/:watchSpaceId/viewing-progress",
+    protect,
+    requireWatchSpaceMember,
+    recordViewingProgress
+);
+router.get(
+    "/:watchSpaceId/viewing-progress",
+    protect,
+    requireWatchSpaceMember,
+    getViewingProgress
 );
 
 module.exports = router;
