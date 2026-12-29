@@ -1,18 +1,34 @@
-# Netflix AI Watch Spaces
+# 🎬 Netflix AI Watch Spaces
 
-Netflix AI Watch Spaces is an independent full-stack prototype for shared
-movie-night rooms. It combines authenticated Watch Spaces, server-synchronized
-playback, real-time chat and participant presence with Gemini-powered
-timeline Q&A and trivia. A deterministic hybrid recommendation engine ranks
-published titles when enough catalog and individual interaction data exists.
+### Watch together. Discover together. Add context with AI.
 
-This project is not affiliated with, endorsed by, or sponsored by Netflix.
-Use authorized demo media or media for which you have the necessary rights.
+An independent full-stack prototype for collaborative movie nights. Create
+authenticated Watch Spaces, synchronize host-controlled playback, chat and
+see participant presence in real time, ask Gemini questions grounded in a
+room timeline, and explore recommendations based on individual viewing
+interactions.
+
+<p align="center">
+  <a href="https://react.dev/"><img alt="React 19" src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black"></a>
+  <a href="https://vite.dev/"><img alt="Vite 8" src="https://img.shields.io/badge/Vite-8-646CFF?logo=vite&logoColor=white"></a>
+  <a href="https://nodejs.org/"><img alt="Node.js" src="https://img.shields.io/badge/Node.js-JavaScript-339933?logo=nodedotjs&logoColor=white"></a>
+  <a href="https://expressjs.com/"><img alt="Express 5" src="https://img.shields.io/badge/Express-5-000000?logo=express&logoColor=white"></a>
+  <a href="https://socket.io/"><img alt="Socket.IO 4" src="https://img.shields.io/badge/Socket.IO-4-010101?logo=socketdotio&logoColor=white"></a>
+  <a href="https://www.mongodb.com/"><img alt="MongoDB" src="https://img.shields.io/badge/MongoDB-Mongoose-47A248?logo=mongodb&logoColor=white"></a>
+  <a href="https://ai.google.dev/gemini-api"><img alt="Google Gemini API" src="https://img.shields.io/badge/Google-Gemini_API-4285F4?logo=googlegemini&logoColor=white"></a>
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/License-MIT-green.svg"></a>
+</p>
+
+<p align="center"><strong>Independent academic full-stack project · Local prototype</strong></p>
+
+> This project is not affiliated with, endorsed by, or sponsored by Netflix.
+> Use only authorized demonstration media or content for which you have the
+> necessary rights.
 
 ## Table of contents
 
 - [Project overview](#project-overview)
-- [Problem statement](#problem-statement)
+- [Problem statement — why this project?](#problem-statement)
 - [Project objectives](#project-objectives)
 - [Implemented features](#implemented-features)
 - [Technology stack](#technology-stack)
@@ -23,11 +39,13 @@ Use authorized demo media or media for which you have the necessary rights.
 - [Repository structure](#repository-structure)
 - [Prerequisites](#prerequisites)
 - [Ubuntu installation and setup](#ubuntu-installation-and-setup)
+- [Windows installation and setup](#windows-installation-and-setup)
 - [Environment variables](#environment-variables)
 - [REST API](#rest-api)
-- [Socketio events](#socketio-events)
+- [Socket.IO events](#socketio-events)
 - [Testing](#testing)
 - [Verified test results](#verified-test-results)
+- [Screenshots](#screenshots)
 - [Manual demonstration workflow](#manual-demonstration-workflow)
 - [Security considerations](#security-considerations)
 - [Limitations and descoped requirements](#limitations-and-descoped-requirements)
@@ -53,10 +71,21 @@ configured by each developer.
 
 ## Problem statement
 
-Remote group viewing requires participants to coordinate playback while
-communicating about the same content. The implemented prototype addresses
-that coordination problem with shared playback state, room chat, presence,
-and AI features grounded in events recorded for a room.
+Remote group viewing often requires participants to coordinate playback
+manually while discussing the same content in a separate application. That
+fragmented experience can make it harder to stay synchronized, follow who is
+in the room, and ask questions about a scene without losing context.
+
+| Challenge | Implemented response |
+|---|---|
+| Participants drift to different playback positions | Host-controlled, server-synchronized playback |
+| Conversation happens in a separate channel | Persistent real-time Watch Space chat |
+| Room members cannot see who is currently present | Live Socket.IO presence updates |
+| Room context is difficult to recall | Q&A and trivia grounded in the room's timeline events |
+| Recommendations should reflect individual viewing | Per-user Interaction data and a deterministic hybrid scorer |
+
+This is a demonstrator, not a streaming platform. It coordinates access to a
+demo player and does not provide licensed video catalog delivery.
 
 Personal recommendations also need to be based on individual viewing
 behavior, rather than a Watch Space's shared playback position or private
@@ -66,16 +95,16 @@ text or shared playback state as a preference signal.
 
 ## Project objectives
 
-- Provide authenticated, membership-checked Watch Spaces.
-- Synchronize host-controlled playback and expose current room presence.
-- Persist room chat and timeline events.
-- Ground AI responses in the current Watch Space timeline and validate
-  generated citations against stored events.
-- Track viewing duration per authenticated user when a room is linked to a
-  published Title.
-- Provide deterministic recommendations from published catalog Titles and
-  individual Interaction records, while returning an honest empty result
-  when the available data cannot support a recommendation.
+1. Provide authenticated, membership-checked Watch Spaces.
+2. Synchronize host-controlled playback and expose current room presence.
+3. Persist room chat and timeline events.
+4. Ground AI responses in the current Watch Space timeline and validate
+   generated citations against stored events.
+5. Track viewing duration per authenticated user when a room is linked to a
+   published Title.
+6. Provide deterministic recommendations from published catalog Titles and
+   individual Interaction records, while returning an honest empty result
+   when the available data cannot support a recommendation.
 
 ## Implemented features
 
@@ -131,6 +160,9 @@ text or shared playback state as a preference signal.
   metadata as context.
 - Gemini calls have a timeout and provider errors are returned without
   exposing provider credentials.
+- The integration is covered by automated tests with mocked provider
+  responses. A live Gemini request using developer credentials was not part
+  of verification.
 
 ### AI trivia generation
 
@@ -176,20 +208,39 @@ text or shared playback state as a preference signal.
 
 ## Technology stack
 
-| Area | Technology in the repository |
-|---|---|
-| Frontend | React 19, JavaScript, Vite 8 |
-| Frontend styling | CSS, responsive media queries |
-| Backend | Node.js, Express 5, CommonJS |
-| Real-time communication | Socket.IO 4 |
-| Database and ODM | MongoDB, Mongoose 9 |
-| Authentication | JSON Web Tokens (`jsonwebtoken`), `bcryptjs` password hashing |
-| AI provider | Gemini Generative Language API via Node.js `fetch` |
-| Automated tests | Node.js built-in `node:test` and `assert` |
-| Frontend lint | ESLint with React Hooks and React Refresh configurations |
+| Technology | Role | Why it is used |
+|---|---|---|
+| React 19 | Frontend UI | Builds the authenticated dashboard and reusable panels with stateful, composable components. |
+| React DOM | Browser rendering | Mounts the React application into the browser document. |
+| Vite 8 | Frontend tooling | Provides the development server and optimized production bundle. |
+| JavaScript and CSS | Application and presentation | Keeps both application tiers in the JavaScript ecosystem; CSS implements responsive layouts and accessible states. |
+| Node.js and Express 5 | Backend runtime and REST API | Hosts the API, authentication middleware, and application services. |
+| Socket.IO 4 | Real-time communication | Delivers room-scoped playback updates, chat, and participant presence. |
+| `socket.io-client` | Frontend real-time client | Opens the authenticated Socket.IO connection and exchanges room events with the backend. |
+| MongoDB and Mongoose 9 | Persistence and ODM | Stores document-oriented room and user data with model-level validation and indexes. |
+| `jsonwebtoken` | Authentication | Signs and verifies JWTs for protected REST requests and Socket.IO handshakes. |
+| `bcryptjs` | Password security | Hashes account passwords before persistence and verifies credentials at sign-in. |
+| `cors` and `dotenv` | Backend configuration | Enables cross-origin requests and loads local server configuration; the current CORS policy is permissive and should be tightened before deployment. |
+| Google Gemini API | Generative AI | Produces timeline-grounded contextual answers and trivia; provider calls stay on the server. |
+| Node.js native `fetch` | Provider HTTP client | Sends Gemini requests without another HTTP-client dependency and supports abort-based timeouts. |
+| Node.js `node:test` | Automated testing | Runs backend and frontend tests with the repository's built-in test runner and without an additional test framework. |
+| ESLint | Frontend linting | Checks JavaScript and React Hooks conventions before build. |
+| `nodemon` | Backend development tool | Restarts the backend process after source changes during local development. |
 
 The root `package.json` does not define scripts or workspaces. Install and run
 the frontend and backend from their respective package directories.
+
+### Why this technology combination?
+
+- React and Vite support quick iteration on the interactive dashboard.
+- Express exposes conventional HTTP APIs while Socket.IO handles events that
+  need to reach connected room members without polling.
+- MongoDB and Mongoose persist room-oriented documents and enforce schema
+  constraints.
+- JWT verification provides a shared authentication mechanism across REST
+  and sockets; bcryptjs prevents storing account passwords as plaintext.
+- Gemini adds generative features while timeline retrieval and citation
+  validation remain under backend control.
 
 ## System architecture
 
@@ -493,6 +544,7 @@ a configuration error.
 In the first terminal:
 
 ```bash
+cd ~/netflix-ai-watch-spaces/server
 npm start
 ```
 
@@ -520,6 +572,85 @@ npm --prefix client run build
 ```
 
 The backend package does not define an ESLint or build script.
+
+## Windows installation and setup
+
+The steps below use PowerShell and Docker Desktop for local MongoDB. Install
+[Git for Windows](https://git-scm.com/download/win), [Node.js
+22.12.0 or newer](https://nodejs.org/en/download), and
+[Docker Desktop](https://www.docker.com/products/docker-desktop/) first.
+Start Docker Desktop before creating the MongoDB container.
+
+### 1. Clone and install dependencies
+
+```powershell
+Set-Location $HOME
+git clone https://github.com/pavanbotla920/netflix-ai-watch-spaces.git
+Set-Location "$HOME\netflix-ai-watch-spaces"
+
+npm --prefix server install
+npm --prefix client install
+```
+
+### 2. Start local MongoDB
+
+```powershell
+docker run -d --name netflix-ai-watch-spaces-mongodb --restart unless-stopped -p 127.0.0.1:27017:27017 -v netflix-ai-watch-spaces-data:/data/db mongo:8.0
+```
+
+If a container with this name already exists, start it with
+`docker start netflix-ai-watch-spaces-mongodb`. Alternatively, use a MongoDB
+installation already running on your machine.
+
+### 3. Create the backend environment file
+
+```powershell
+Set-Location "$HOME\netflix-ai-watch-spaces\server"
+$jwtSecret = node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('hex'))"
+@"
+MONGODB_URI=mongodb://127.0.0.1:27017/netflix_ai_watch_spaces_local
+JWT_SECRET=$jwtSecret
+JWT_EXPIRES_IN=7d
+PORT=5000
+NODE_ENV=development
+"@ | Set-Content -Encoding ascii .env
+Remove-Variable jwtSecret
+```
+
+The generated value is written to the ignored `server/.env` and is not
+printed by the command. To enable Gemini-backed Q&A and trivia, add your own
+`GEMINI_API_KEY` and `GEMINI_MODEL` values to that file. Do not commit it.
+
+### 4. Start the backend and frontend
+
+In one PowerShell terminal:
+
+```powershell
+Set-Location "$HOME\netflix-ai-watch-spaces\server"
+npm start
+```
+
+In a second PowerShell terminal:
+
+```powershell
+Set-Location "$HOME\netflix-ai-watch-spaces\client"
+npm run dev
+```
+
+Open the Vite URL shown in the client terminal, normally
+`http://localhost:5173`. The frontend currently targets the backend at
+`http://localhost:5000`.
+
+### 5. Run checks
+
+From the repository root:
+
+```powershell
+npm --prefix server test
+npm --prefix client test
+npm --prefix client run lint
+npm --prefix client run build
+```
 
 ## Environment variables
 
@@ -661,6 +792,30 @@ The following checks were run against the current repository:
 
 These are local automated test/build results, not evidence of production
 deployment or production readiness.
+
+## Screenshots
+
+> **Screenshot placeholders:** No application screenshots are currently
+> included in the repository. Replace these entries with genuine captures
+> from a locally running application before publishing screenshots.
+
+Save approved captures under `docs/screenshots/` (create that directory when
+adding the files), use synthetic/demo data, and avoid showing tokens, email
+addresses, private room details, or other personal information.
+
+| View | Placeholder |
+|---|---|
+| Dashboard and Watch Spaces | Add `docs/screenshots/dashboard.png` |
+| Synchronized playback and presence | Add `docs/screenshots/watch-space.png` |
+| Chat and timeline-grounded Q&A | Add `docs/screenshots/contextual-qa.png` |
+| Recommendations | Add `docs/screenshots/recommendations.png` |
+
+After adding each image, replace its placeholder with a relative Markdown
+image link, for example:
+
+```markdown
+![Dashboard with demo Watch Spaces](docs/screenshots/dashboard.png)
+```
 
 ## Manual demonstration workflow
 
